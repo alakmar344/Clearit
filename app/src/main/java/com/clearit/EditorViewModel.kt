@@ -9,6 +9,7 @@ import androidx.lifecycle.viewModelScope
 import com.clearit.engine.Adjustments
 import com.clearit.engine.AutoEnhancer
 import com.clearit.engine.AutoOptions
+import com.clearit.engine.AutoProfile
 import com.clearit.engine.Geometry
 import com.clearit.engine.Histogram
 import com.clearit.engine.ImageAnalysis
@@ -16,6 +17,7 @@ import com.clearit.engine.ImageAnalyzer
 import com.clearit.engine.ImageProcessor
 import com.clearit.engine.PixelImage
 import com.clearit.engine.Preset
+import com.clearit.engine.QualityMetrics
 import com.clearit.engine.Resampler
 import com.clearit.io.BitmapIO
 import com.clearit.io.ExportFormat
@@ -32,6 +34,8 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.Locale
+import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 data class EditorState(
@@ -44,9 +48,12 @@ data class EditorState(
     val canUndo: Boolean = false,
     val canRedo: Boolean = false,
     val analysis: ImageAnalysis? = null,
+    /** Measured quality of the rendered preview for live Before → After proof cards. */
+    val afterMetrics: QualityMetrics? = null,
     /** Non-null while an export is running (0..1). */
     val exportProgress: Float? = null,
     val activePreset: Preset? = null,
+    val selectedAutoProfile: AutoProfile = AutoProfile.SMART_AUTO,
 ) {
     val hasImage: Boolean get() = sourceUri != null && !loading
 
@@ -65,14 +72,12 @@ sealed interface EditorEvent {
     data class Saved(val uri: Uri, val size: ImageSize, val limitedByMemory: Boolean, val share: Boolean) : EditorEvent
     data class Failed(val messageRes: Int, val detail: String?) : EditorEvent
     data class Info(val messageRes: Int) : EditorEvent
+    data class AutoApplied(val profile: AutoProfile) : EditorEvent
 }
 
 /**
- * Holds the open image and edit state, renders previews and exports.
- *
- * Previews are rendered from a ≤1600 px copy of the photo (and a ≤800 px "draft" copy while a
- * slider is being dragged, for responsiveness). Because every engine radius scales with image
- * size, the preview predicts the full-resolution export faithfully.
+ * Holds the open image and edit state, renders previews (with live optical quality metrics),
+ * and exports full-resolution photos or Before / After proof cards.
  */
 class EditorViewModel(application: Application, private val saved: SavedStateHandle) : AndroidViewModel(application) {
 
@@ -105,7 +110,6 @@ class EditorViewModel(application: Application, private val saved: SavedStateHan
     private var exportJob: Job? = null
 
     init {
-        // Restore after process death.
         val uri = saved.get<String>(KEY_URI)?.let(Uri::parse)
         if (uri != null) open(uri, Adjustments.decode(saved.get<String>(KEY_ADJUSTMENTS)))
     }
@@ -186,11 +190,17 @@ class EditorViewModel(application: Application, private val saved: SavedStateHan
     fun applyPreset(preset: Preset) =
         setAdjustments(_state.value.adjustments.withSlidersFrom(preset.adjustments), preset)
 
+    fun selectAutoProfile(profile: AutoProfile) {
+        _state.update { it.copy(selectedAutoProfile = profile) }
+    }
+
     fun autoEnhance(options: AutoOptions) {
         val analysis = _state.value.analysis ?: return
+        val resolved = AutoEnhancer.resolvedProfile(analysis, options.profile)
         val suggestion = AutoEnhancer.suggest(analysis, options)
+        _state.update { it.copy(selectedAutoProfile = options.profile) }
         setAdjustments(_state.value.adjustments.withSlidersFrom(suggestion))
-        viewModelScope.launch { _events.send(EditorEvent.Info(R.string.auto_applied)) }
+        viewModelScope.launch { _events.send(EditorEvent.AutoApplied(resolved)) }
     }
 
     fun resetAll() = setAdjustments(Adjustments.NEUTRAL)
@@ -241,9 +251,15 @@ class EditorViewModel(application: Application, private val saved: SavedStateHan
                 }
                 context.ensureActive()
                 val bitmap = BitmapIO.toBitmap(result)
+                val metrics = if (!draft) ImageAnalyzer.measureMetrics(result) else null
                 _after.value = bitmap
                 if (!draft) _histogram.value = Histogram.of(result)
-                _state.update { it.copy(rendering = false) }
+                _state.update {
+                    it.copy(
+                        rendering = false,
+                        afterMetrics = metrics ?: it.afterMetrics,
+                    )
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: OutOfMemoryError) {
@@ -265,7 +281,7 @@ class EditorViewModel(application: Application, private val saved: SavedStateHan
 
     // ------------------------------------------------------------------ export
 
-    fun export(format: ExportFormat, quality: Int, share: Boolean) {
+    fun export(format: ExportFormat, quality: Int, share: Boolean, proofCard: Boolean = false) {
         val uri = _state.value.sourceUri ?: return
         if (exportJob?.isActive == true) return
         val adjustments = _state.value.adjustments
@@ -275,21 +291,39 @@ class EditorViewModel(application: Application, private val saved: SavedStateHan
             try {
                 val app = getApplication<Application>()
                 val result = withContext(Dispatchers.Default) {
-                    val scale = adjustments.upscale
-                    val sourceBudget = maxProcessingPixels / (scale * scale)
-                    val bitmap = BitmapIO.decode(app, uri, maxPixels = sourceBudget)
-                    val limited = sourceSize != null && bitmap.width.toLong() * bitmap.height < sourceSize.pixels
-                    // The decoded source is only reachable inside run{} so it can be collected
-                    // as soon as the pipeline no longer needs it.
-                    val output = run {
-                        val image = BitmapIO.toPixelImage(bitmap)
-                        bitmap.recycle()
-                        _state.update { it.copy(exportProgress = 0.05f) }
-                        ImageProcessor.process(image, adjustments, includeUpscale = true) { f ->
-                            _state.update { it.copy(exportProgress = 0.05f + f * 0.85f) }
+                    val outBitmap: Bitmap
+                    val limited: Boolean
+                    if (proofCard) {
+                        val beforeSrc = previewSource ?: BitmapIO.toPixelImage(BitmapIO.decode(app, uri, maxLongEdge = PREVIEW_LONG_EDGE))
+                        val orientedBefore = Geometry.apply(beforeSrc, adjustments.rotation, adjustments.flipHorizontal, adjustments.flipVertical)
+                        _state.update { it.copy(exportProgress = 0.2f) }
+                        val enhanced = ImageProcessor.process(beforeSrc, adjustments, includeUpscale = false) { f ->
+                            _state.update { it.copy(exportProgress = 0.2f + f * 0.65f) }
                         }
+                        val bMetrics = ImageAnalyzer.measureMetrics(orientedBefore)
+                        val aMetrics = ImageAnalyzer.measureMetrics(enhanced)
+                        val summary = formatProofSummary(bMetrics, aMetrics)
+                        val beforeBmp = BitmapIO.toBitmap(orientedBefore)
+                        val afterBmp = BitmapIO.toBitmap(enhanced)
+                        outBitmap = BitmapIO.composeProofCard(beforeBmp, afterBmp, summary)
+                        beforeBmp.recycle()
+                        afterBmp.recycle()
+                        limited = false
+                    } else {
+                        val scale = adjustments.upscale
+                        val sourceBudget = maxProcessingPixels / (scale * scale)
+                        val bitmap = BitmapIO.decode(app, uri, maxPixels = sourceBudget)
+                        limited = sourceSize != null && bitmap.width.toLong() * bitmap.height < sourceSize.pixels
+                        val output = run {
+                            val image = BitmapIO.toPixelImage(bitmap)
+                            bitmap.recycle()
+                            _state.update { it.copy(exportProgress = 0.05f) }
+                            ImageProcessor.process(image, adjustments, includeUpscale = true) { f ->
+                                _state.update { it.copy(exportProgress = 0.05f + f * 0.85f) }
+                            }
+                        }
+                        outBitmap = BitmapIO.toBitmap(output)
                     }
-                    val outBitmap = BitmapIO.toBitmap(output)
                     _state.update { it.copy(exportProgress = 0.92f) }
                     val savedUri = withContext(Dispatchers.IO) {
                         BitmapIO.saveToGallery(app, outBitmap, format, quality, uri)
@@ -317,5 +351,22 @@ class EditorViewModel(application: Application, private val saved: SavedStateHan
         const val MAX_HISTORY = 100
         private const val KEY_URI = "uri"
         private const val KEY_ADJUSTMENTS = "adjustments"
+
+        fun formatProofSummary(before: QualityMetrics, after: QualityMetrics): String {
+            val detailPct = if (before.sharpness > 0.1f) {
+                (((after.sharpness - before.sharpness) / before.sharpness) * 100f).roundToInt()
+            } else 0
+            return String.format(
+                Locale.US,
+                "DR %.1f→%.1f EV  ·  Clip %.1f%%→%.1f%%  ·  Noise σ %.1f→%.1f  ·  Detail %+d%%  ·  100%% On-Device",
+                before.dynamicRangeStops,
+                after.dynamicRangeStops,
+                before.totalClippedPercent,
+                after.totalClippedPercent,
+                before.noiseSigma,
+                after.noiseSigma,
+                detailPct,
+            )
+        }
     }
 }

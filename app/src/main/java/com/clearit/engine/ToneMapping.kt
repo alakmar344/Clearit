@@ -18,6 +18,22 @@ object Srgb {
 
     /** 8-bit sRGB code value → linear light, precomputed. */
     val LINEAR_LUT: FloatArray = FloatArray(256) { toLinear(it / 255f) }
+
+    private const val ENCODE_LUT_SIZE = 4096
+    private val FROM_LINEAR_LUT: FloatArray = FloatArray(ENCODE_LUT_SIZE + 1) {
+        fromLinear(it.toFloat() / ENCODE_LUT_SIZE)
+    }
+
+    /** Fast linear light → sRGB using a 4096-entry interpolated table (max error < 1e-4). */
+    fun fromLinearFast(v: Float): Float {
+        if (v <= 0f) return 0f
+        if (v >= 1f) return 1f
+        val scaled = v * ENCODE_LUT_SIZE
+        val i = scaled.toInt()
+        val f = scaled - i
+        val a = FROM_LINEAR_LUT[i]
+        return a + (FROM_LINEAR_LUT[i + 1] - a) * f
+    }
 }
 
 /**

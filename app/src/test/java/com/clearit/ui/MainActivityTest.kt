@@ -161,8 +161,12 @@ class MainActivityTest {
                 if (v is android.view.ViewGroup) for (i in 0 until v.childCount) collect(v.getChildAt(i))
             }
             collect(activity.findViewById(R.id.panelContainer))
-            assertEquals(6, sliders.size) // Light tab
-            assertEquals(auto[Adjustment.EXPOSURE], sliders[0].value, 1e-4f)
+            assertEquals(7, sliders.size) // Light tab (Smart HDR + 6 tone sliders)
+            assertEquals(auto[Adjustment.SMART_HDR], sliders[0].value, 1e-4f)
+            assertEquals(auto[Adjustment.EXPOSURE], sliders[1].value, 1e-4f)
+
+            // Verify live proof metrics computed
+            assertNotNull(vm.state.value.afterMetrics)
 
             // Preset, undo, redo
             vm.applyPreset(Preset.BLACK_AND_WHITE)
@@ -173,7 +177,7 @@ class MainActivityTest {
             vm.redo()
             assertEquals(-100f, vm.state.value.adjustments.saturation, 0f)
 
-            // Rotate + upscale, then export
+            // Rotate + upscale, then export standard JPEG
             vm.rotateClockwise()
             vm.setUpscale(2)
             waitFor { !vm.state.value.rendering }
@@ -186,6 +190,15 @@ class MainActivityTest {
             BitmapFactory.decodeFile(saved.absolutePath, options)
             assertEquals(320, options.outWidth)
             assertEquals(480, options.outHeight)
+
+            // Export side-by-side Before / After proof card (uses rotated preview resolution)
+            vm.export(ExportFormat.PNG, 100, share = false, proofCard = true)
+            waitFor { vm.state.value.exportProgress == null && FakeMediaProvider.inserted.size == 2 }
+            val card = FakeMediaProvider.files[FakeMediaProvider.inserted[1]]!!
+            val cardOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(card.absolutePath, cardOpts)
+            assertTrue("proof card wider than both rotated panels: ${cardOpts.outWidth}", cardOpts.outWidth > 160 * 2)
+            assertTrue("proof card includes footer: ${cardOpts.outHeight}", cardOpts.outHeight > 240)
         }
     }
 }

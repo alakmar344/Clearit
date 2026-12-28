@@ -7,6 +7,33 @@ package com.clearit.engine
 enum class Preset(val key: String, val adjustments: Adjustments) {
     ORIGINAL("original", Adjustments()),
 
+    /** Zero-halo multi-scale TrueLight dynamic range rescue for harsh light & backlit scenes. */
+    TRUE_HDR(
+        "true_hdr",
+        Adjustments(
+            smartHdr = 65f, contrast = 8f, highlights = -20f, shadows = 15f,
+            vibrance = 16f, clarity = 14f, texture = 8f, focusRescue = 22f, sharpening = 10f,
+        )
+    ),
+
+    /** Real optical deconvolution (no AI hallucination) tuned for soft lenses & mild shake. */
+    OPTICAL_RESCUE(
+        "optical_rescue",
+        Adjustments(
+            smartHdr = 20f, contrast = 10f, focusRescue = 70f, texture = 18f,
+            clarity = 14f, dehaze = 8f, sharpening = 18f, noiseReduction = 14f, colorNoiseReduction = 16f,
+        )
+    ),
+
+    /** Crisp local illumination flattening + deconvolution for notes, receipts & whiteboards. */
+    DOCUMENT(
+        "document",
+        Adjustments(
+            docClean = 75f, contrast = 28f, blacks = -20f, whites = 18f,
+            saturation = -75f, focusRescue = 55f, clarity = 22f, sharpening = 24f, noiseReduction = 18f,
+        )
+    ),
+
     /** The tuned look Clearit shipped with before v1 (kept for continuity). */
     CLEARIT(
         "clearit",

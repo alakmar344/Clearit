@@ -13,6 +13,7 @@ import kotlin.math.roundToInt
  */
 data class Adjustments(
     // Light
+    val smartHdr: Float = 0f,
     val exposure: Float = 0f,
     val contrast: Float = 0f,
     val highlights: Float = 0f,
@@ -25,6 +26,8 @@ data class Adjustments(
     val vibrance: Float = 0f,
     val saturation: Float = 0f,
     // Detail
+    val focusRescue: Float = 0f,
+    val docClean: Float = 0f,
     val clarity: Float = 0f,
     val texture: Float = 0f,
     val dehaze: Float = 0f,
@@ -140,6 +143,7 @@ enum class Adjustment(
     val read: (Adjustments) -> Float,
     val write: (Adjustments, Float) -> Adjustments,
 ) {
+    SMART_HDR("smart_hdr", AdjustmentGroup.LIGHT, 0f, 100f, 1f, { it.smartHdr }, { a, v -> a.copy(smartHdr = v) }),
     EXPOSURE("exposure", AdjustmentGroup.LIGHT, -3f, 3f, 0.05f, { it.exposure }, { a, v -> a.copy(exposure = v) }),
     CONTRAST("contrast", AdjustmentGroup.LIGHT, -100f, 100f, 1f, { it.contrast }, { a, v -> a.copy(contrast = v) }),
     HIGHLIGHTS("highlights", AdjustmentGroup.LIGHT, -100f, 100f, 1f, { it.highlights }, { a, v -> a.copy(highlights = v) }),
@@ -150,6 +154,8 @@ enum class Adjustment(
     TINT("tint", AdjustmentGroup.COLOR, -100f, 100f, 1f, { it.tint }, { a, v -> a.copy(tint = v) }),
     VIBRANCE("vibrance", AdjustmentGroup.COLOR, -100f, 100f, 1f, { it.vibrance }, { a, v -> a.copy(vibrance = v) }),
     SATURATION("saturation", AdjustmentGroup.COLOR, -100f, 100f, 1f, { it.saturation }, { a, v -> a.copy(saturation = v) }),
+    FOCUS_RESCUE("focus_rescue", AdjustmentGroup.DETAIL, 0f, 100f, 1f, { it.focusRescue }, { a, v -> a.copy(focusRescue = v) }),
+    DOC_CLEAN("doc_clean", AdjustmentGroup.DETAIL, 0f, 100f, 1f, { it.docClean }, { a, v -> a.copy(docClean = v) }),
     CLARITY("clarity", AdjustmentGroup.DETAIL, -100f, 100f, 1f, { it.clarity }, { a, v -> a.copy(clarity = v) }),
     TEXTURE("texture", AdjustmentGroup.DETAIL, -100f, 100f, 1f, { it.texture }, { a, v -> a.copy(texture = v) }),
     DEHAZE("dehaze", AdjustmentGroup.DETAIL, -100f, 100f, 1f, { it.dehaze }, { a, v -> a.copy(dehaze = v) }),
