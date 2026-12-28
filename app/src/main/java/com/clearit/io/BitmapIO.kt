@@ -50,14 +50,15 @@ object BitmapIO {
     const val ALBUM = "Clearit"
 
     /**
-     * Largest image (in pixels) we dare to process in memory. Processing needs ~5 ARGB buffers of
-     * the output size on the Java heap, so we budget heap / 20 bytes per pixel.
+     * Largest image (in pixels) we dare to process in memory. The 32-bit float linear-light
+     * pipeline holds ~3 float planes plus guided/deconvolution scratch buffers, so we budget
+     * heap / 32 bytes per pixel (capped safely at 48 MP).
      */
     fun maxProcessingPixels(context: Context): Long {
         val heap = Runtime.getRuntime().maxMemory()
         val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-        val budget = heap / 20 / (if (am.isLowRamDevice) 2 else 1)
-        return budget.coerceIn(4_000_000L, 64_000_000L)
+        val budget = heap / 32 / (if (am.isLowRamDevice) 2 else 1)
+        return budget.coerceIn(4_000_000L, 48_000_000L)
     }
 
     /** Orientation-corrected dimensions without decoding pixels, or null if unreadable. */
@@ -250,11 +251,74 @@ object BitmapIO {
             context.contentResolver.openFileDescriptor(targetUri, "rw")?.use { pfd ->
                 val target = ExifInterface(pfd.fileDescriptor)
                 for (tag in EXIF_TAGS_TO_COPY) source.getAttribute(tag)?.let { target.setAttribute(tag, it) }
-                target.setAttribute(ExifInterface.TAG_SOFTWARE, "Clearit")
+                target.setAttribute(ExifInterface.TAG_SOFTWARE, "Clearit TrueLight")
                 // Pixels are already upright.
                 target.setAttribute(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL.toString())
                 target.saveAttributes()
             }
         }
+    }
+
+    /**
+     * Renders a clean side-by-side **Before | After** Proof Card containing the original and
+     * enhanced photo plus a slim footer displaying real measured optical metrics.
+     */
+    fun composeProofCard(
+        before: Bitmap,
+        after: Bitmap,
+        metricsSummary: String,
+    ): Bitmap {
+        val maxSide = 2048
+        val scale = minOf(1f, maxSide.toFloat() / max(after.width, after.height))
+        val panelW = max(1, (after.width * scale).roundToInt())
+        val panelH = max(1, (after.height * scale).roundToInt())
+        val divider = max(4, (panelW * 0.004f).roundToInt())
+        val footerH = max(56, (panelH * 0.075f).roundToInt())
+        val totalW = panelW * 2 + divider
+        val totalH = panelH + footerH
+
+        val out = Bitmap.createBitmap(totalW, totalH, Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(out)
+        canvas.drawColor(android.graphics.Color.rgb(16, 18, 22))
+
+        val bmpPaint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG or android.graphics.Paint.ANTI_ALIAS_FLAG)
+        val leftRect = android.graphics.Rect(0, 0, panelW, panelH)
+        val rightRect = android.graphics.Rect(panelW + divider, 0, totalW, panelH)
+        canvas.drawBitmap(before, null, leftRect, bmpPaint)
+        canvas.drawBitmap(after, null, rightRect, bmpPaint)
+
+        // Subtle white divider line
+        val divPaint = android.graphics.Paint().apply { color = android.graphics.Color.WHITE }
+        canvas.drawRect(panelW.toFloat(), 0f, (panelW + divider).toFloat(), panelH.toFloat(), divPaint)
+
+        // Top corner badges
+        val badgeTextSize = max(18f, panelH * 0.024f)
+        val badgePaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.WHITE
+            textSize = badgeTextSize
+            isFakeBoldText = true
+        }
+        val badgeBg = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.argb(180, 16, 18, 22)
+        }
+        val pad = badgeTextSize * 0.6f
+        fun drawLabel(text: String, xStart: Float) {
+            val tw = badgePaint.measureText(text)
+            val rect = android.graphics.RectF(xStart, pad, xStart + tw + pad * 1.4f, pad + badgeTextSize * 1.7f)
+            canvas.drawRoundRect(rect, badgeTextSize * 0.5f, badgeTextSize * 0.5f, badgeBg)
+            canvas.drawText(text, xStart + pad * 0.7f, pad + badgeTextSize * 1.22f, badgePaint)
+        }
+        drawLabel("BEFORE", pad)
+        drawLabel("AFTER · TrueLight (No AI)", panelW + divider + pad)
+
+        // Footer with measured physical metrics
+        val footSize = max(16f, footerH * 0.30f)
+        val footPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.rgb(228, 232, 240)
+            textSize = footSize
+            textAlign = android.graphics.Paint.Align.CENTER
+        }
+        canvas.drawText(metricsSummary, totalW / 2f, panelH + footerH / 2f + footSize * 0.35f, footPaint)
+        return out
     }
 }

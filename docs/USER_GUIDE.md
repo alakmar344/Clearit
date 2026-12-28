@@ -42,30 +42,26 @@ speed; it sharpens up to full preview quality the moment you release.
 
 ## 3. Auto enhance
 
-**Auto** tab → **Auto enhance**.
+**Auto** tab → pick a restoration profile (or keep **Smart Auto**) → **Auto enhance**.
 
-Clearit analyses the photo and *sets the sliders* — nothing is hidden. After auto runs you
-can open any other tab and see/adjust exactly what it chose.
+Clearit analyses the photo with optical physics and *sets transparent sliders* — nothing is hidden.
+After Auto runs you can inspect and fine-tune every single slider in the other tabs.
 
-| Option | Effect |
+| Profile | Purpose |
 |---|---|
-| **Strength** (0–150 %) | Scales every suggestion. 100 % = recommended; 50 % = subtle; >100 % = exaggerated. |
-| **Light** | Exposure, Contrast, Highlights, Shadows, Whites, Blacks |
-| **Color** | Temperature, Tint, Vibrance, Saturation (white balance correction) |
-| **Detail** | Noise reduction, Color noise reduction, Sharpening, Clarity, Texture, Dehaze |
+| **Smart Auto** | Automatically detects the scene and picks the optimal physical restoration strategy |
+| **Backlit HDR** | TrueLight zero-halo multi-scale HDR rescue for dark subjects against bright skies/windows |
+| **Night Clean** | Heteroscedastic shadow-aware denoising + clean color preservation for low light |
+| **Haze Cut** | Per-channel guided dark-channel dehaze + contrast + natural vibrance |
+| **Focus Rescue** | Damped Richardson-Lucy optical deconvolution tuned to measured blur σ |
+| **Doc & Board** | Local guided illumination flattening + crisp ink deconvolution for notes, receipts & whiteboards |
+| **Portrait** | Skin-tone-protected light, soft natural texture, gentle eye clarity |
 
-Untick a chip to keep auto away from that area (e.g. untick *Color* to keep an intentional
-golden-hour warmth). Auto keeps your rotation/flip/upscale settings.
+The **Optical proof report** shows exact measured stats: detected scene, estimated optical blur σ,
+dynamic range (EV), noise σ (global and shadow), haze %, clipping %, and live **Before → After**
+deltas once edited.
 
-**Photo analysis** shows what Clearit measured:
-- *Exposure*: underexposed / balanced / overexposed + median brightness.
-- *Color*: warm, cool/blue, green or magenta cast, or neutral.
-- *Noise*: low / moderate / high (measured in flat areas such as sky or walls).
-- *Fine detail*: how much high-frequency detail the image has (low = soft/blurry).
-- *Clipping*: percentage of pure-black and pure-white pixels.
-
-Running auto again always starts from the analysis of the original photo, so it does not
-stack on top of itself.
+Running auto again always starts from the analysis of the original photo, so it never stacks.
 
 ## 4. Presets
 

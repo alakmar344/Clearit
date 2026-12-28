@@ -39,6 +39,16 @@
         android:title="@string/action_histogram"
         app:showAsAction="never" />
     <item
+        android:id="@+id/action_zebras"
+        android:checkable="true"
+        android:title="@string/action_zebras"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/action_focus_peaking"
+        android:checkable="true"
+        android:title="@string/action_focus_peaking"
+        app:showAsAction="never" />
+    <item
         android:id="@+id/action_reset"
         android:icon="@drawable/ic_reset"
         android:title="@string/action_reset"
