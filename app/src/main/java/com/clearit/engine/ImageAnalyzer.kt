@@ -63,6 +63,7 @@ enum class SceneProfile {
     SOFT_FOCUS,
     PORTRAIT,
     DOCUMENT_TEXT,
+    COMPRESSED_JPEG,
 }
 
 /** Compact measurable image-quality snapshot used for Before → After proof cards. */
@@ -73,6 +74,7 @@ data class QualityMetrics(
     val clippedHighlightPercent: Float,
     val dynamicRangeStops: Float,
     val hazeScore: Float,
+    val jpegBlockiness: Float = 0f,
 ) {
     val totalClippedPercent: Float get() = clippedShadowPercent + clippedHighlightPercent
 }
@@ -122,6 +124,16 @@ data class ImageAnalysis(
     val shadowNoiseSigma: Float = noiseSigma,
     /** Fraction of pixels matching perceptual Oklab skin tones (0..1). */
     val skinFraction: Float = 0f,
+    /** Detected 8×8 JPEG macroblock boundary discontinuity score (0..1). */
+    val jpegBlockiness: Float = 0f,
+    /** Fraction of high-contrast edges carrying purple/green chromatic aberration (0..1). */
+    val fringeScore: Float = 0f,
+    /** Directional motion-blur anisotropy from the 2×2 gradient structure tensor (0..1). */
+    val motionAnisotropy: Float = 0f,
+    /** Dominant motion-blur angle in degrees (0..179, 0 = horizontal shake, 90 = vertical shake). */
+    val motionAngleDeg: Float = 0f,
+    /** Suggested corrective horizon-leveling rotation in degrees (-12..+12). */
+    val horizonAngleDeg: Float = 0f,
     /** Automatically inferred physical scene profile. */
     val sceneProfile: SceneProfile = SceneProfile.BALANCED,
 ) {
@@ -142,6 +154,7 @@ data class ImageAnalysis(
         clippedHighlightPercent = clippedHighlights * 100f,
         dynamicRangeStops = dynamicRangeStops,
         hazeScore = hazeScore,
+        jpegBlockiness = jpegBlockiness,
     )
 }
 
@@ -244,6 +257,10 @@ object ImageAnalyzer {
         val (noiseSigma, shadowNoiseSigma) = estimateNoisePair(image)
         val sharpness = estimateSharpness(image)
         val blurSigma = estimateBlurRadius(image)
+        val jpegBlockiness = estimateBlockiness(image)
+        val fringeScore = estimateFringeScore(image)
+        val (motionAnisotropy, motionAngleDeg) = estimateMotionBlur(image)
+        val horizonAngleDeg = Perspective.estimateHorizonAngle(image)
         val skinFraction = (skinHits.toFloat() / max(1, (count + 3) / 4)).coerceIn(0f, 1f)
 
         val drStops = (ln(max(Srgb.toLinear(p99), 0.002f) / max(Srgb.toLinear(p01), 0.0005f)) / ln(2.0))
@@ -268,6 +285,7 @@ object ImageAnalyzer {
             backlitScore = backlitScore,
             skinFraction = skinFraction,
             neutralFraction = if (count == 0) 0f else candidates.toFloat() / count,
+            jpegBlockiness = jpegBlockiness,
         )
 
         return ImageAnalysis(
@@ -297,6 +315,11 @@ object ImageAnalyzer {
             backlitScore = backlitScore,
             shadowNoiseSigma = shadowNoiseSigma,
             skinFraction = skinFraction,
+            jpegBlockiness = jpegBlockiness,
+            fringeScore = fringeScore,
+            motionAnisotropy = motionAnisotropy,
+            motionAngleDeg = motionAngleDeg,
+            horizonAngleDeg = horizonAngleDeg,
             sceneProfile = sceneProfile,
         )
     }
@@ -336,6 +359,7 @@ object ImageAnalyzer {
             clippedHighlightPercent = hist.lumaFractionAtOrAbove(253) * 100f,
             dynamicRangeStops = drStops,
             hazeScore = haze,
+            jpegBlockiness = estimateBlockiness(image),
         )
     }
 
@@ -352,7 +376,10 @@ object ImageAnalyzer {
         backlitScore: Float,
         skinFraction: Float,
         neutralFraction: Float,
+        jpegBlockiness: Float,
     ): SceneProfile = when {
+        // Heavily quantized 8×8 JPEG blocks take precedence so compressed screenshots/photos get deblocked.
+        jpegBlockiness > 0.35f -> SceneProfile.COMPRESSED_JPEG
         // High-contrast light paper/board with mostly low-chroma neutral area.
         neutralFraction > 0.55f && meanSat < 0.18f && p95 > 0.62f && sharpness > 3.5f -> SceneProfile.DOCUMENT_TEXT
         backlitScore > 0.45f -> SceneProfile.BACKLIT_HDR
@@ -478,5 +505,149 @@ object ImageAnalyzer {
             y += rowStep
         }
         return if (count == 0L) 0f else (sum / count).toFloat()
+    }
+
+    /**
+     * Measures 8×8 JPEG macroblock grid discontinuity energy by comparing absolute luma steps
+     * across 8-pixel boundaries against interior pixel steps (capped below real hard object edges).
+     * Returns `0` for clean photos and approaches `1` for heavily compressed WhatsApp/web JPEGs.
+     */
+    fun estimateBlockiness(image: PixelImage): Float {
+        val w = image.width
+        val h = image.height
+        if (w < 24 || h < 24) return 0f
+        val px = image.pixels
+        var boundarySum = 0.0; var boundaryCnt = 0L
+        var interiorSum = 0.0; var interiorCnt = 0L
+        val rowStep = max(1, h / 120)
+        val colStep = max(1, w / 120)
+
+        // Horizontal differences along sampled full rows (never misses x % 8 == 0).
+        // Include flat interior steps (dx == 0) because heavily quantized JPEG blocks are flat inside!
+        var y = 1
+        while (y < h - 1) {
+            val row = y * w
+            for (x in 1 until w - 1) {
+                val c = row + x
+                val dx = abs(Px.luma(px[c]) - Px.luma(px[c - 1]))
+                if (dx <= 28f) {
+                    if (x % 8 == 0) { boundarySum += dx; boundaryCnt++ }
+                    else { interiorSum += dx; interiorCnt++ }
+                }
+            }
+            y += rowStep
+        }
+
+        // Vertical differences along sampled full columns (never misses y % 8 == 0).
+        var x = 1
+        while (x < w - 1) {
+            for (yy in 1 until h - 1) {
+                val c = yy * w + x
+                val dy = abs(Px.luma(px[c]) - Px.luma(px[c - w]))
+                if (dy <= 28f) {
+                    if (yy % 8 == 0) { boundarySum += dy; boundaryCnt++ }
+                    else { interiorSum += dy; interiorCnt++ }
+                }
+            }
+            x += colStep
+        }
+
+        if (boundaryCnt < 20 || interiorCnt < 40) return 0f
+        val bMean = boundarySum / boundaryCnt
+        val iMean = interiorSum / interiorCnt
+        if (bMean < 1.0) return 0f
+        val ratio = (bMean / max(iMean, 0.25)).toFloat()
+        return ((ratio - 1.08f) / 0.85f).coerceIn(0f, 1f)
+    }
+
+    /**
+     * Estimates the fraction of strong high-contrast edges contaminated by purple/magenta or
+     * green/cyan lateral chromatic aberration fringes.
+     */
+    fun estimateFringeScore(image: PixelImage): Float {
+        val w = image.width
+        val h = image.height
+        if (w < 12 || h < 12) return 0f
+        val px = image.pixels
+        val rowStep = max(2, h / 160)
+        val colStep = max(2, w / 160)
+        val ok = FloatArray(3)
+        var edgeCount = 0
+        var fringeHits = 0
+        var y = 2
+        while (y < h - 2) {
+            val row = y * w
+            var x = 2
+            while (x < w - 2) {
+                val c = row + x
+                val gx = abs(Px.luma(px[c + 1]) - Px.luma(px[c - 1]))
+                val gy = abs(Px.luma(px[c + w]) - Px.luma(px[c - w]))
+                if (gx + gy > 34f) {
+                    edgeCount++
+                    val p = px[c]
+                    Oklab.fromLinearRgb(
+                        Srgb.LINEAR_LUT[Px.r(p)],
+                        Srgb.LINEAR_LUT[Px.g(p)],
+                        Srgb.LINEAR_LUT[Px.b(p)],
+                        ok,
+                    )
+                    val a = ok[1]; val b = ok[2]
+                    val isPurple = a > 0.025f && b < 0.02f
+                    val isGreen = a < -0.025f && b > -0.02f
+                    if (isPurple || isGreen) fringeHits++
+                }
+                x += colStep
+            }
+            y += rowStep
+        }
+        return if (edgeCount < 30) 0f else (fringeHits.toFloat() / edgeCount).coerceIn(0f, 1f)
+    }
+
+    /**
+     * Estimates directional motion-blur anisotropy (`0..1`) and dominant camera-shake angle
+     * (`0..179°`, `0°` = horizontal shake, `90°` = vertical shake) from the 2×2 gradient
+     * structure tensor. Motion blur suppresses gradients *along* the shake vector, so the minor
+     * eigenvector points directly along the true motion trajectory.
+     */
+    fun estimateMotionBlur(image: PixelImage): Pair<Float, Float> {
+        val w = image.width
+        val h = image.height
+        if (w < 16 || h < 16) return 0f to 0f
+        val px = image.pixels
+        val rowStep = max(2, h / 180)
+        val colStep = max(2, w / 180)
+        var jxx = 0.0; var jxy = 0.0; var jyy = 0.0
+        var count = 0
+        var y = 2
+        while (y < h - 2) {
+            val row = y * w
+            var x = 2
+            while (x < w - 2) {
+                val c = row + x
+                val gx = (Px.luma(px[c + 1]) - Px.luma(px[c - 1])).toDouble()
+                val gy = (Px.luma(px[c + w]) - Px.luma(px[c - w])).toDouble()
+                if (gx * gx + gy * gy > 100.0) {
+                    jxx += gx * gx
+                    jxy += gx * gy
+                    jyy += gy * gy
+                    count++
+                }
+                x += colStep
+            }
+            y += rowStep
+        }
+        if (count < 40) return 0f to 0f
+        val trace = jxx + jyy
+        if (trace <= 1e-6) return 0f to 0f
+        val diff = jxx - jyy
+        val rad = sqrt(diff * diff + 4.0 * jxy * jxy)
+        val l1 = 0.5 * (trace + rad)
+        val l2 = 0.5 * (trace - rad)
+        val anisotropy = ((l1 - l2) / max(trace, 1e-6)).toFloat().coerceIn(0f, 1f)
+        // Major gradient orientation in radians; add 90° to get the motion-blur trajectory angle.
+        val majorGradDeg = 0.5 * kotlin.math.atan2(2.0 * jxy, diff) * (180.0 / PI)
+        var motionDeg = (majorGradDeg + 90.0) % 180.0
+        if (motionDeg < 0.0) motionDeg += 180.0
+        return anisotropy to motionDeg.toFloat().coerceIn(0f, 179f)
     }
 }

@@ -1,6 +1,8 @@
 package com.clearit
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -9,6 +11,7 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.RadioGroup
 import android.widget.TextView
@@ -27,11 +30,13 @@ import com.clearit.engine.AdjustmentGroup
 import com.clearit.engine.Adjustments
 import com.clearit.engine.AutoOptions
 import com.clearit.engine.AutoProfile
+import com.clearit.engine.DocQuad
 import com.clearit.engine.ImageAnalysis
 import com.clearit.engine.Preset
 import com.clearit.engine.QualityMetrics
 import com.clearit.engine.SceneProfile
 import com.clearit.io.ExportFormat
+import com.clearit.ui.CanvasTool
 import com.clearit.ui.CompareImageView
 import com.clearit.ui.HistogramView
 import com.clearit.ui.OverlayMode
@@ -47,6 +52,7 @@ import com.google.android.material.slider.Slider
 import com.google.android.material.snackbar.Snackbar
 import com.google.android.material.tabs.TabLayout
 import kotlinx.coroutines.launch
+import org.json.JSONObject
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -58,6 +64,7 @@ class MainActivity : AppCompatActivity() {
         LIGHT(R.string.tab_light),
         COLOR(R.string.tab_color),
         DETAIL(R.string.tab_detail),
+        RETOUCH(R.string.tab_retouch),
         EFFECTS(R.string.tab_effects),
         TRANSFORM(R.string.tab_transform),
     }
@@ -88,8 +95,20 @@ class MainActivity : AppCompatActivity() {
     private lateinit var autoLight: Chip
     private lateinit var autoColor: Chip
     private lateinit var autoDetail: Chip
+    private lateinit var userRecipeGroup: ChipGroup
     private lateinit var upscaleGroup: MaterialButtonToggleGroup
     private lateinit var outputSizeText: TextView
+    private lateinit var straightenSlider: Slider
+    private lateinit var straightenValue: TextView
+
+    // Retouch panel widgets
+    private lateinit var toolToggleGroup: MaterialButtonToggleGroup
+    private lateinit var brushRow: View
+    private lateinit var healActionsRow: View
+    private lateinit var spotsCountText: TextView
+    private lateinit var perspectiveRow: View
+    private lateinit var clearWarpButton: MaterialButton
+    private lateinit var retouchHint: TextView
 
     private var pendingExport: (() -> Unit)? = null
 
@@ -119,10 +138,12 @@ class MainActivity : AppCompatActivity() {
         toolbar.setOnMenuItemClickListener { onMenuItem(it.itemId, it.isChecked) }
         findViewById<View>(R.id.openButton).setOnClickListener { launchPicker() }
         compareView.onPeekChanged = { peeking = it; renderInfo() }
+        compareView.onHealStroke = { mode, radius, pts -> viewModel.addHealStroke(mode, radius, pts) }
+        compareView.onPickWhiteBalance = { pt -> viewModel.pickWhiteBalance(pt) }
 
         buildPanels()
         val savedTab = savedInstanceState?.getInt(STATE_TAB) ?: 0
-        tabs.getTabAt(savedTab)?.select()
+        tabs.getTabAt(savedTab.coerceIn(0, Tab.entries.lastIndex))?.select()
         showPanel(Tab.entries[tabs.selectedTabPosition.coerceAtLeast(0)])
         val prefs = getPreferences(MODE_PRIVATE)
         histogramView.visibility = if (prefs.getBoolean(PREF_HISTOGRAM, false)) View.VISIBLE else View.GONE
@@ -160,6 +181,7 @@ class MainActivity : AppCompatActivity() {
     private fun openImage(uri: Uri) {
         runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
         compareView.resetZoom()
+        setCanvasTool(CanvasTool.VIEW)
         viewModel.open(uri)
     }
 
@@ -174,6 +196,7 @@ class MainActivity : AppCompatActivity() {
                 Tab.LIGHT -> buildSliderPanel(AdjustmentGroup.LIGHT)
                 Tab.COLOR -> buildSliderPanel(AdjustmentGroup.COLOR)
                 Tab.DETAIL -> buildSliderPanel(AdjustmentGroup.DETAIL)
+                Tab.RETOUCH -> buildRetouchPanel()
                 Tab.EFFECTS -> buildSliderPanel(AdjustmentGroup.EFFECTS)
                 Tab.TRANSFORM -> buildTransformPanel()
             }
@@ -190,6 +213,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun showPanel(tab: Tab) {
         panels.forEach { (t, v) -> v.visibility = if (t == tab) View.VISIBLE else View.GONE }
+        // Leave Retouch canvas tools cleanly when switching back to editing/viewing tabs.
+        if (tab != Tab.RETOUCH && compareView.activeTool != CanvasTool.VIEW) {
+            setCanvasTool(CanvasTool.VIEW)
+        }
         findViewById<View>(R.id.panelScroll).scrollTo(0, 0)
     }
 
@@ -301,6 +328,20 @@ class MainActivity : AppCompatActivity() {
             group.addView(chip)
         }
         addView(group)
+
+        addView(titleText(R.string.user_recipes_title))
+        val saveBtn = MaterialButton(context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            setText(R.string.save_recipe_button)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                .apply { topMargin = dp(4) }
+            setOnClickListener { promptSaveRecipe() }
+        }
+        controls += saveBtn
+        addView(saveBtn)
+        userRecipeGroup = ChipGroup(context)
+        addView(userRecipeGroup)
+        addView(hintText(R.string.user_recipes_hint, 4))
+        rebuildUserRecipeChips()
     }
 
     private fun buildSliderPanel(group: AdjustmentGroup): View = verticalPanel().apply {
@@ -341,6 +382,175 @@ class MainActivity : AppCompatActivity() {
         addView(hintText(R.string.slider_hint, 8))
     }
 
+    private fun buildRetouchPanel(): View = verticalPanel().apply {
+        addView(titleText(R.string.retouch_tool_title))
+        toolToggleGroup = MaterialButtonToggleGroup(context).apply {
+            isSingleSelection = true
+            isSelectionRequired = true
+        }
+        fun toolBtn(@StringRes label: Int, tool: CanvasTool): MaterialButton =
+            MaterialButton(context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+                id = View.generateViewId()
+                tag = tool
+                setText(label)
+                isSingleLine = true
+                textSize = 12f
+                minWidth = 0
+                minimumWidth = 0
+                setPadding(dp(12), 0, dp(12), 0)
+            }.also {
+                controls += it
+                toolToggleGroup.addView(it)
+            }
+        val viewBtn = toolBtn(R.string.tool_view, CanvasTool.VIEW)
+        toolBtn(R.string.tool_heal, CanvasTool.HEAL_REMOVE)
+        toolBtn(R.string.tool_red_eye, CanvasTool.HEAL_RED_EYE)
+        toolBtn(R.string.tool_wb_pick, CanvasTool.WB_PICK)
+        toolBtn(R.string.tool_perspective, CanvasTool.PERSPECTIVE)
+        toolToggleGroup.check(viewBtn.id)
+        toolToggleGroup.addOnButtonCheckedListener { group, checkedId, isChecked ->
+            if (!isChecked) return@addOnButtonCheckedListener
+            val tool = group.findViewById<View>(checkedId).tag as CanvasTool
+            applyCanvasTool(tool)
+        }
+        val toolScroll = android.widget.HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            isFillViewport = true
+            addView(toolToggleGroup, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        addView(toolScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        // Brush size slider (shown for Heal / Red-eye).
+        val bRow = layoutInflater.inflate(R.layout.item_adjustment, this, false)
+        bRow.findViewById<TextView>(R.id.label).setText(R.string.brush_size)
+        val bVal = bRow.findViewById<TextView>(R.id.value)
+        val bSlider = bRow.findViewById<Slider>(R.id.slider).apply {
+            valueFrom = 1f
+            valueTo = 10f
+            stepSize = 0.5f
+            value = 3f
+            setLabelFormatter { String.format(java.util.Locale.US, "%.1f%%", it) }
+            addOnChangeListener { _, v, _ ->
+                compareView.brushRadiusFraction = v / 100f
+                bVal.text = String.format(java.util.Locale.US, "%.1f%%", v)
+            }
+        }
+        bVal.text = "3.0%"
+        compareView.brushRadiusFraction = 0.03f
+        controls += bSlider
+        brushRow = bRow
+        addView(brushRow)
+
+        // Spot counter + Undo/Clear row.
+        healActionsRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                .apply { topMargin = dp(4) }
+            spotsCountText = TextView(context).apply {
+                text = getString(R.string.heal_spots_count, 0)
+                setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyMedium)
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            addView(spotsCountText)
+            val undoSpot = MaterialButton(context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+                setText(R.string.heal_undo_last)
+                setOnClickListener { viewModel.undoLastHealStroke() }
+            }
+            val clearSpot = MaterialButton(context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+                setText(R.string.heal_clear_all)
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                    .apply { marginStart = dp(8) }
+                setOnClickListener { viewModel.clearHealStrokes() }
+            }
+            controls += undoSpot
+            controls += clearSpot
+            addView(undoSpot)
+            addView(clearSpot)
+        }
+        addView(healActionsRow)
+
+        // Perspective quad buttons.
+        perspectiveRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                .apply { topMargin = dp(8) }
+            val autoBtn = MaterialButton(context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+                setText(R.string.perspective_auto)
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                setOnClickListener { compareView.draftQuad = viewModel.detectDocumentQuad() }
+            }
+            val applyBtn = MaterialButton(context).apply {
+                setText(R.string.perspective_apply)
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    .apply { marginStart = dp(8) }
+                setOnClickListener {
+                    val q = compareView.draftQuad ?: DocQuad.DEFAULT_INSET
+                    viewModel.applyPerspectiveQuad(q)
+                    setCanvasTool(CanvasTool.VIEW)
+                }
+            }
+            clearWarpButton = MaterialButton(context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+                setText(R.string.perspective_clear)
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    .apply { marginStart = dp(8) }
+                setOnClickListener {
+                    viewModel.clearPerspectiveQuad()
+                    compareView.draftQuad = DocQuad.DEFAULT_INSET
+                }
+            }
+            controls += autoBtn
+            controls += applyBtn
+            controls += clearWarpButton
+            addView(autoBtn)
+            addView(applyBtn)
+            addView(clearWarpButton)
+        }
+        addView(perspectiveRow)
+
+        retouchHint = hintText(R.string.retouch_hint_view, 8)
+        addView(retouchHint)
+        syncRetouchControls(CanvasTool.VIEW)
+    }
+
+    private fun setCanvasTool(tool: CanvasTool) {
+        if (::toolToggleGroup.isInitialized) {
+            for (i in 0 until toolToggleGroup.childCount) {
+                val child = toolToggleGroup.getChildAt(i)
+                if (child.tag == tool && toolToggleGroup.checkedButtonId != child.id) {
+                    toolToggleGroup.check(child.id)
+                }
+            }
+        }
+        applyCanvasTool(tool)
+    }
+
+    private fun applyCanvasTool(tool: CanvasTool) {
+        if (tool == CanvasTool.PERSPECTIVE) {
+            compareView.draftQuad = viewModel.state.value.adjustments.quad ?: viewModel.detectDocumentQuad()
+        }
+        compareView.activeTool = tool
+        syncRetouchControls(tool)
+        renderInfo()
+    }
+
+    private fun syncRetouchControls(tool: CanvasTool) {
+        if (!::brushRow.isInitialized) return
+        val isBrush = tool == CanvasTool.HEAL_REMOVE || tool == CanvasTool.HEAL_RED_EYE
+        brushRow.visibility = if (isBrush) View.VISIBLE else View.GONE
+        healActionsRow.visibility = if (isBrush || viewModel.state.value.adjustments.healStrokes.isNotEmpty()) View.VISIBLE else View.GONE
+        perspectiveRow.visibility = if (tool == CanvasTool.PERSPECTIVE) View.VISIBLE else View.GONE
+        retouchHint.setText(
+            when (tool) {
+                CanvasTool.VIEW -> R.string.retouch_hint_view
+                CanvasTool.HEAL_REMOVE -> R.string.retouch_hint_heal
+                CanvasTool.HEAL_RED_EYE -> R.string.retouch_hint_red_eye
+                CanvasTool.WB_PICK -> R.string.retouch_hint_wb
+                CanvasTool.PERSPECTIVE -> R.string.retouch_hint_perspective
+            }
+        )
+    }
+
     private fun buildTransformPanel(): View = verticalPanel().apply {
         val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
         fun iconButton(icon: Int, @StringRes description: Int, action: () -> Unit) {
@@ -359,6 +569,45 @@ class MainActivity : AppCompatActivity() {
         iconButton(R.drawable.ic_flip_horizontal, R.string.flip_horizontal) { viewModel.flipHorizontal() }
         iconButton(R.drawable.ic_flip_vertical, R.string.flip_vertical) { viewModel.flipVertical() }
         addView(row)
+
+        // Straighten & Horizon Auto-Level
+        val stRow = layoutInflater.inflate(R.layout.item_adjustment, this, false)
+        stRow.findViewById<TextView>(R.id.label).setText(R.string.straighten_label)
+        straightenValue = stRow.findViewById(R.id.value)
+        straightenSlider = stRow.findViewById<Slider>(R.id.slider).apply {
+            valueFrom = Adjustments.MIN_STRAIGHTEN
+            valueTo = Adjustments.MAX_STRAIGHTEN
+            stepSize = 0.5f
+            value = 0f
+            setLabelFormatter { getString(R.string.value_tilt, it) }
+            addOnChangeListener { s, v, fromUser ->
+                straightenValue.text = getString(R.string.value_tilt, v)
+                if (!fromUser) return@addOnChangeListener
+                viewModel.setStraighten(v, commitChange = trackingSlider !== s)
+            }
+            addOnSliderTouchListener(object : Slider.OnSliderTouchListener {
+                override fun onStartTrackingTouch(slider: Slider) { trackingSlider = slider }
+                override fun onStopTrackingTouch(slider: Slider) {
+                    trackingSlider = null
+                    viewModel.commit()
+                }
+            })
+        }
+        stRow.findViewById<View>(R.id.labelRow).setOnLongClickListener {
+            viewModel.setStraighten(0f, commitChange = true)
+            true
+        }
+        straightenValue.text = getString(R.string.value_tilt, 0f)
+        controls += straightenSlider
+        addView(stRow)
+
+        val autoLevelBtn = MaterialButton(context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            setText(R.string.auto_level_horizon)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            setOnClickListener { viewModel.autoLevelHorizon() }
+        }
+        controls += autoLevelBtn
+        addView(autoLevelBtn)
 
         addView(titleText(R.string.upscale_title))
         upscaleGroup = MaterialButtonToggleGroup(context).apply {
@@ -395,6 +644,7 @@ class MainActivity : AppCompatActivity() {
                 launch { viewModel.state.collect(::render) }
                 launch { viewModel.after.collect { compareView.after = it } }
                 launch { viewModel.before.collect { compareView.before = it } }
+                launch { viewModel.oriented.collect { compareView.orientedSource = it } }
                 launch { viewModel.histogram.collect { histogramView.histogram = it } }
                 launch { viewModel.events.collect(::onEvent) }
             }
@@ -413,6 +663,15 @@ class MainActivity : AppCompatActivity() {
             if (abs(row.slider.value - v) > 1e-4f) row.slider.value = v
             row.value.text = formatValue(field, v)
         }
+        if (straightenSlider !== trackingSlider) {
+            val sv = (adj.straighten * 2f).roundToInt() / 2f
+            if (abs(straightenSlider.value - sv) > 1e-3f) straightenSlider.value = sv
+            straightenValue.text = getString(R.string.value_tilt, sv)
+        }
+        spotsCountText.text = getString(R.string.heal_spots_count, adj.healStrokes.size)
+        clearWarpButton.isEnabled = hasImage && adj.quad != null && state.exportProgress == null
+        syncRetouchControls(compareView.activeTool)
+
         presetChips.forEach { (preset, chip) -> chip.isChecked = preset == state.activePreset }
         profileChips.forEach { (profile, chip) -> chip.isChecked = profile == state.selectedAutoProfile }
 
@@ -445,6 +704,8 @@ class MainActivity : AppCompatActivity() {
             R.id.action_compare,
             R.id.action_zebras,
             R.id.action_focus_peaking,
+            R.id.action_copy_recipe,
+            R.id.action_paste_recipe,
         ).forEach { menu.findItem(it).isEnabled = hasImage && state.exportProgress == null }
 
         val export = state.exportProgress
@@ -474,6 +735,10 @@ class MainActivity : AppCompatActivity() {
         val export = state.exportProgress
         val text = when {
             export != null -> getString(R.string.exporting, (export * 100).roundToInt())
+            compareView.activeTool == CanvasTool.HEAL_REMOVE -> getString(R.string.info_tool_heal)
+            compareView.activeTool == CanvasTool.HEAL_RED_EYE -> getString(R.string.info_tool_red_eye)
+            compareView.activeTool == CanvasTool.WB_PICK -> getString(R.string.info_tool_wb)
+            compareView.activeTool == CanvasTool.PERSPECTIVE -> getString(R.string.info_tool_perspective)
             peeking -> getString(R.string.info_original)
             compareView.overlayMode == OverlayMode.CLIPPING_ZEBRAS -> getString(R.string.info_zebras)
             compareView.overlayMode == OverlayMode.FOCUS_PEAKING -> getString(R.string.info_peaking)
@@ -515,12 +780,19 @@ class MainActivity : AppCompatActivity() {
                 else -> R.string.analysis_level_high
             }
         )
-        val lines = ArrayList<String>(10)
+        val lines = ArrayList<String>(12)
         lines += getString(R.string.analysis_scene, scene, a.blurSigma)
         lines += getString(R.string.analysis_exposure, exposure, (a.median * 100).roundToInt(), a.dynamicRangeStops)
         lines += getString(R.string.analysis_color, color)
         lines += getString(R.string.analysis_noise, noise, a.noiseSigma, a.shadowNoiseSigma)
         lines += getString(R.string.analysis_detail, detail, (a.hazeScore * 100).roundToInt())
+        lines += getString(
+            R.string.analysis_artifacts,
+            (a.jpegBlockiness * 100).roundToInt(),
+            (a.fringeScore * 100).roundToInt(),
+            a.horizonAngleDeg,
+        )
+        lines += getString(R.string.analysis_motion, (a.motionAnisotropy * 100).roundToInt(), a.motionAngleDeg.roundToInt())
         lines += getString(R.string.analysis_clipping, a.clippedShadows * 100, a.clippedHighlights * 100)
         if (edited && after != null) {
             val before = a.toMetrics()
@@ -538,11 +810,97 @@ class MainActivity : AppCompatActivity() {
                 before.noiseSigma,
                 after.noiseSigma,
                 detailPct,
+                (before.jpegBlockiness * 100).roundToInt(),
+                (after.jpegBlockiness * 100).roundToInt(),
             )
         }
         lines += ""
         lines += getString(R.string.auto_hint)
         return lines.joinToString("\n")
+    }
+
+    // ------------------------------------------------------------------ custom local recipes
+
+    private fun loadUserRecipes(): LinkedHashMap<String, String> {
+        val raw = getPreferences(MODE_PRIVATE).getString(PREF_RECIPES, null) ?: return LinkedHashMap()
+        return runCatching {
+            val obj = JSONObject(raw)
+            val map = LinkedHashMap<String, String>()
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                map[k] = obj.getString(k)
+            }
+            map
+        }.getOrDefault(LinkedHashMap())
+    }
+
+    private fun saveUserRecipes(map: LinkedHashMap<String, String>) {
+        val obj = JSONObject()
+        map.forEach { (k, v) -> obj.put(k, v) }
+        getPreferences(MODE_PRIVATE).edit().putString(PREF_RECIPES, obj.toString()).apply()
+    }
+
+    private fun rebuildUserRecipeChips() {
+        if (!::userRecipeGroup.isInitialized) return
+        userRecipeGroup.removeAllViews()
+        val recipes = loadUserRecipes()
+        for ((name, encoded) in recipes) {
+            val chip = Chip(this).apply {
+                text = name
+                isCheckable = false
+                setOnClickListener {
+                    if (viewModel.state.value.hasImage) viewModel.applyRecipe(encoded)
+                }
+                setOnLongClickListener {
+                    val next = loadUserRecipes().apply { remove(name) }
+                    saveUserRecipes(next)
+                    rebuildUserRecipeChips()
+                    snack(getString(R.string.recipe_deleted, name))
+                    true
+                }
+            }
+            userRecipeGroup.addView(chip)
+        }
+    }
+
+    private fun promptSaveRecipe() {
+        val input = EditText(this).apply {
+            hint = getString(R.string.save_recipe_hint)
+            setPadding(dp(20), dp(12), dp(20), dp(12))
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.save_recipe_title)
+            .setView(input)
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.export_save) { _, _ ->
+                val name = input.text.toString().trim()
+                if (name.isEmpty()) return@setPositiveButton
+                val map = loadUserRecipes()
+                map[name] = viewModel.state.value.adjustments.encodeSliders()
+                saveUserRecipes(map)
+                rebuildUserRecipeChips()
+                snack(getString(R.string.recipe_saved, name))
+            }
+            .show()
+    }
+
+    private fun copyRecipeToClipboard() {
+        val encoded = RECIPE_PREFIX + viewModel.state.value.adjustments.encodeSliders()
+        val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText("Clearit Recipe", encoded))
+        snack(getString(R.string.recipe_copied))
+    }
+
+    private fun pasteRecipeFromClipboard() {
+        val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+        val text = cm.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
+        if (!text.startsWith(RECIPE_PREFIX)) {
+            snack(getString(R.string.recipe_clipboard_empty))
+            return
+        }
+        viewModel.applyRecipe(text.removePrefix(RECIPE_PREFIX))
+        snack(getString(R.string.recipe_pasted))
     }
 
     // ------------------------------------------------------------------ events
@@ -561,6 +919,7 @@ class MainActivity : AppCompatActivity() {
             }
             is EditorEvent.Failed -> snack(getString(event.messageRes, event.detail ?: getString(R.string.error_unknown)))
             is EditorEvent.Info -> snack(getString(event.messageRes))
+            is EditorEvent.Message -> snack(event.text)
             is EditorEvent.AutoApplied -> snack(getString(R.string.auto_applied, getString(profileName(event.profile))))
         }
     }
@@ -610,6 +969,8 @@ class MainActivity : AppCompatActivity() {
                 compareView.overlayMode = if (on) OverlayMode.FOCUS_PEAKING else OverlayMode.NONE
                 renderInfo()
             }
+            R.id.action_copy_recipe -> copyRecipeToClipboard()
+            R.id.action_paste_recipe -> pasteRecipeFromClipboard()
             R.id.action_reset -> viewModel.resetAll()
             R.id.action_help -> MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.help_title)
@@ -697,6 +1058,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun formatValue(field: Adjustment, v: Float): String = when (field) {
         Adjustment.EXPOSURE -> getString(R.string.value_exposure, v)
+        Adjustment.MOTION_ANGLE -> getString(R.string.value_degrees, v.roundToInt())
         else -> {
             val i = v.roundToInt()
             if (i > 0 && field.min < 0f) "+$i" else i.toString()
@@ -710,6 +1072,8 @@ class MainActivity : AppCompatActivity() {
         private const val PREF_HISTOGRAM = "histogram"
         private const val PREF_FORMAT = "format"
         private const val PREF_QUALITY = "quality"
+        private const val PREF_RECIPES = "user_recipes"
+        private const val RECIPE_PREFIX = "clearit-recipe:"
 
         @StringRes
         fun adjustmentName(field: Adjustment): Int = when (field) {
@@ -725,7 +1089,12 @@ class MainActivity : AppCompatActivity() {
             Adjustment.VIBRANCE -> R.string.adj_vibrance
             Adjustment.SATURATION -> R.string.adj_saturation
             Adjustment.FOCUS_RESCUE -> R.string.adj_focus_rescue
+            Adjustment.MOTION_DEBLUR -> R.string.adj_motion_deblur
+            Adjustment.MOTION_ANGLE -> R.string.adj_motion_angle
             Adjustment.DOC_CLEAN -> R.string.adj_doc_clean
+            Adjustment.DEBLOCK -> R.string.adj_deblock
+            Adjustment.DEFRINGE -> R.string.adj_defringe
+            Adjustment.SKIN_SMOOTH -> R.string.adj_skin_smooth
             Adjustment.CLARITY -> R.string.adj_clarity
             Adjustment.TEXTURE -> R.string.adj_texture
             Adjustment.DEHAZE -> R.string.adj_dehaze
@@ -741,6 +1110,9 @@ class MainActivity : AppCompatActivity() {
             Preset.TRUE_HDR -> R.string.preset_true_hdr
             Preset.OPTICAL_RESCUE -> R.string.preset_optical_rescue
             Preset.DOCUMENT -> R.string.preset_document
+            Preset.ARTIFACT_CLEAN -> R.string.preset_artifact_clean
+            Preset.SMOOTH_PORTRAIT -> R.string.preset_smooth_portrait
+            Preset.MOTION_RESCUE -> R.string.preset_motion_rescue
             Preset.CLEARIT -> R.string.preset_clearit
             Preset.VIVID -> R.string.preset_vivid
             Preset.PORTRAIT -> R.string.preset_portrait
@@ -762,6 +1134,7 @@ class MainActivity : AppCompatActivity() {
             AutoProfile.FOCUS_RESCUE -> R.string.profile_focus_rescue
             AutoProfile.DOCUMENT -> R.string.profile_document
             AutoProfile.PORTRAIT -> R.string.profile_portrait
+            AutoProfile.ARTIFACT_CLEAN -> R.string.profile_artifact_clean
         }
 
         @StringRes
@@ -773,6 +1146,7 @@ class MainActivity : AppCompatActivity() {
             SceneProfile.SOFT_FOCUS -> R.string.scene_soft
             SceneProfile.PORTRAIT -> R.string.scene_portrait
             SceneProfile.DOCUMENT_TEXT -> R.string.scene_document
+            SceneProfile.COMPRESSED_JPEG -> R.string.scene_compressed_jpeg
         }
     }
 }

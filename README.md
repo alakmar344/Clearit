@@ -1,81 +1,71 @@
 # Clearit
 
-**Clearit is an optical-physics photo enhancer for Android — zero cloud, zero subscriptions, zero AI hallucinations.** Open a photo, pick **Smart Auto** (or one of 7 physical restoration profiles), fine-tune 20 transparent sliders running in **32-bit float linear light**, inspect with live **Clipping Zebras** and **Focus Peaking**, and save a full-resolution result (or a measured **Before / After Proof Card**).
+**Clearit is a zero-AI, optical-physics photo enhancer & restoration suite for Android — zero cloud, zero subscriptions, zero watermarks, zero hallucinations.** Open a photo, run **Smart Auto** (or one of 8 physical restoration profiles), fine-tune 25 transparent sliders in **32-bit float linear light**, retouch spots/red-eye/WB/perspective deterministically, inspect with **Clipping Zebras** and **Focus Peaking**, and save a full-resolution result (or a measured **Before / After Proof Card**).
 
-Current version: **v2.0.0** · Android 8.0+ (API 26) · [Changelog](CHANGELOG.md)
+Current version: **v3.0.0** · Android 8.0+ (API 26) · [Changelog](CHANGELOG.md)
 
-## Why Clearit v2.0.0 leads the category
+## Why Clearit v3.0.0 replaces cloud AI editors
 
-Most mobile editors force an ugly compromise:
-- **Cloud AI enhancers** upload your photos, charge subscriptions, smear micro-texture into plastic wax, and **hallucinate fake faces and garbled text**.
-- **Classic 8-bit editors** band smooth skies, twist hues under bright highlights, and leave **glowing halos** around mountains, rooflines, and silhouettes whenever you push Clarity, Dehaze, or HDR.
+- **Cloud AI enhancers** upload your photos, add watermarks or paywalls, smear micro-texture into plastic wax, and **hallucinate fake faces, limbs, and garbled text**.
+- **Classic 8-bit editors** band smooth skies, twist hues under highlights, and leave **glowing halos** around edges.
+- **Clearit TrueLight v3** runs fast, verifiable, 100% deterministic math on-device — keeping every real pixel authentic:
 
-**Clearit's TrueLight™ Engine takes a third path — deterministic computational photography:**
-
-| Capability | What Clearit v2.0.0 delivers |
+| Capability | What Clearit v3.0.0 delivers |
 |---|---|
-| **32-bit float linear light** | Every filter, blur, deconvolution, and resize runs in unclamped linear-light floats, finished with deterministic **TPDF Interleaved Gradient Noise dithering** (zero sky banding, zero gamma-error fringes). |
-| **Zero-halo Fast Guided Filters** | Replaces box-blur unsharp masking with He, Sun & Tang local linear filtering for **Smart HDR**, **Clarity**, **Texture**, **Dehaze**, and **Denoise** — crisp edges with zero glowing rings. |
-| **Oklab perceptual color science** | Hue-locked Vibrance/Saturation with continuous skin-tone protection, AgX-inspired soft highlight gamut compression, and masked **chromatic highlight reconstruction** for clipped sunsets and flash reflections. |
-| **Real optical deconvolution** | **Focus Rescue** runs damped, noise-gated **Richardson-Lucy PSF deconvolution** in linear luminance at native sensor resolution — recovering genuine sharpness from soft lenses and blurry text without thick white outlines or invented characters. |
-| **Document & whiteboard clarity** | **Doc & Board** evens harsh page shadows using guided illumination flattening while protecting dark ink strokes. |
-| **Optical super-resolution** | Linear-light **Lanczos-3** resampling + **Irani–Peleg Iterative Back-Projection (IBP)** (2×–4×) guarantees provable pixel faithfulness to the original photo. |
-| **Heteroscedastic guided denoise** | Anscombe-like sqrt-domain luma smoothing + **Oklab joint-guided chroma denoising** (guided by `L`) eradicates blotches with zero color bleeding across edges. |
-| **Optical proof & inspection** | Live **Optical Proof Report** (measured Before → After DR EV, clipping %, noise σ, detail %, blur σ), **Clipping Zebras**, **Focus Peaking**, and optional side-by-side **Proof Card** export. |
+| **Smart Heal / Erase (Zero AI)** | Local bounding-box harmonic diffusion + exemplar high-frequency texture transfer removes blemishes, dust, wires & small text using real surrounding pixels. |
+| **Red-Eye Flash Fix** | Chromaticity-ratio neutralization restores natural pupils while keeping specular white catchlights intact. |
+| **JPEG Deblock & Artifact Rescue** | Adaptive 8×8 macroblock loop filter + 4:2:0 Oklab chroma deblocking restores heavily compressed WhatsApp/web/screenshot JPEGs without blurring real edges. |
+| **Focus & Motion Shake Rescue** | Both isotropic PSF **Focus Rescue** and structure-tensor **Directional Motion Deblur** run damped, noise-gated Richardson-Lucy deconvolution at native resolution. |
+| **Pore-Preserving Skin Smooth** | Oklab dual-band frequency separation smooths uneven mid-frequency blotches while preserving ~88% of authentic micro-pore texture and sharp eyes/brows/lips. |
+| **Optical Defringe (Lateral CA)** | Suppresses purple/magenta and green/cyan lens fringes along high-contrast backlit edges without desaturating real colored interiors. |
+| **Perspective & Horizon Level** | Exact 8-DOF projective homography + classical auto doc-quad detection flattens skewed receipts/boards; Sobel edge-angle auto-level straightens tilted horizons with inscribed crop. |
+| **Exact White-Balance Picker** | Tap any grey/white area for the exact analytic von Kries inverse `Temperature` & `Tint`. |
+| **32-bit Linear Light & Oklab** | Zero-halo Fast Guided Filters, Smart HDR, highlight reconstruction, soft gamut compression, Lanczos-3 IBP super-res (2×–4×), and TPDF anti-banding dithering. |
+| **Local Recipes & Proof Cards** | Save custom on-device recipes, Copy/Paste edits via clipboard, inspect live Optical Proof Reports, and export side-by-side **Zero-AI Proof Cards**. |
 
-## Features
+## Install & seamless updates
 
-| Area | What you get |
-|---|---|
-| **Auto** | 7 transparent physical profiles (*Smart Auto*, *Backlit HDR*, *Night Clean*, *Haze Cut*, *Focus Rescue*, *Doc & Board*, *Portrait*) with adjustable strength (0–150 %), Light/Color/Detail scope, and live Optical Proof Report. |
-| **Presets** | 14 editable looks: Original, **TrueLight HDR**, **Focus Rescue**, **Doc & Text**, Clearit, Vivid, Portrait, Landscape, Low light, Crisp, Soft matte, Warm, Cool, Black & white. |
-| **Light** | **Smart HDR**, Exposure (±3 EV, linear light), Contrast, Highlights, Shadows, Whites, Blacks. |
-| **Color** | Temperature, Tint, Vibrance (Oklab skin-tone protected), Saturation. |
-| **Detail** | **Focus rescue**, **Doc & board**, Clarity, Texture, Dehaze, Sharpening, Noise reduction, Color noise reduction. |
-| **Effects** | Linear-light radial Vignette. |
-| **Size & Rotate** | Lossless rotate 90° left/right, flip horizontal/vertical, optical super-resolution 1×/2×/3×/4×. |
-| **Compare & Inspect** | Split view with sleek pill handle & badges, press-and-hold peek, pinch zoom (8×), live **Histogram**, **Clipping Zebras**, and **Focus Peaking**. |
-| **Export** | Full-resolution JPEG / PNG / WebP to `Pictures/Clearit` (EXIF preserved, GPS stripped), optional **Before / After Proof Card**, direct Share. |
-| **Privacy** | Zero internet permission, no accounts, no analytics — photos never leave the device. |
-
-## Install
-
-Download `clearit-v2.0.0.apk` from the
+Download `clearit-v3.0.0.apk` from the
 [GitHub Releases page](https://github.com/alakmar344/Clearit/releases) and open it on your
-phone (allow “install unknown apps” when prompted). Verify with `clearit-v2.0.0.apk.sha256`.
+phone (Android 8.0+). Verify with `clearit-v3.0.0.apk.sha256`.
+
+> **One-time migration from v2.0.0:** Earlier releases were signed with an ephemeral runner debug key. Starting with **v3.0.0**, releases are signed with Clearit's permanent 4096-bit RSA key (SHA-256 `18:64:24:EF:5A:CA:83:CD:0D:E2:65:13:90:F0:29:62:8D:FA:E9:18:EF:EB:9B:A4:A3:3A:DF:FA:D0:07:B2:6D`), so uninstall v2 once and every update from v3 onward installs cleanly in place.
 
 ## Build & Verify
 
 ```bash
-./gradlew testDebugUnitTest   # 62 JVM + Robolectric tests (including TrueLightOpticalTest)
+./gradlew testDebugUnitTest   # Pure-Kotlin engine + Robolectric UI tests
 ./gradlew assembleDebug       # app/build/outputs/apk/debug/app-debug.apk
 ./gradlew assembleRelease     # R8-minified, resource-shrunk release APK
 ```
 
 Requires JDK 17+ and Android SDK (platform 34). The **Release** workflow builds and publishes
-GitHub Release **v2.0.0** automatically whenever `main` is updated.
+GitHub Release **v3.0.0** automatically whenever `main` is updated.
 
 ## Project layout
 
 ```
 app/src/main/java/com/clearit/
-├── MainActivity.kt          UI: toolbar, overlays, Auto profiles, proof report, sliders, export
-├── EditorViewModel.kt       State, preview/draft rendering, live QualityMetrics, Proof Card export
-├── engine/                  Pure-Kotlin TrueLight engine (no Android dependencies)
+├── MainActivity.kt          UI: 8 tabs incl. Retouch, Auto profiles, proof report, local recipes, export
+├── EditorViewModel.kt       State, preview/draft rendering, heal/WB/perspective actions, Proof Card export
+├── engine/                  Pure-Kotlin TrueLight v3 engine (zero Android dependencies)
+│   ├── OpticalRestore.kt    JPEG deblock, CA defringe, frequency-sep skin smooth, motion deblur, WB picker
+│   ├── Inpainter.kt         Harmonic + exemplar Smart Heal / Erase & Red-Eye fixer
+│   ├── Perspective.kt       Straighten, horizon auto-level, 8-DOF homography & doc-quad detector
 │   ├── LinearImage.kt       32-bit float planar linear-light buffer + TPDF IGN dithering
 │   ├── ColorSpace.kt        Oklab/OkLCh, soft gamut compression, skin mask, highlight reconstruction
 │   ├── GuidedFilter.kt      Fast edge-aware Guided Image Filter (He, Sun & Tang)
-│   ├── OpticalFilters.kt    Guided denoise, dehaze, Smart HDR, doc flatten, RL deconvolution, vignette
+│   ├── OpticalFilters.kt    Guided denoise, dehaze, Smart HDR, doc flatten, isotropic RL deconvolution, vignette
 │   ├── ToneMapping.kt       sRGB transfer + fast 4096-entry LUT, monotone Fritsch–Carlson curve
-│   ├── Filters.kt           O(1) separable box blur primitives & legacy helpers
+│   ├── Filters.kt           O(1) separable box blur primitives
 │   ├── Geometry.kt          Rotate/flip + Lanczos-3 linear-light IBP super-resolution
-│   ├── ImageAnalyzer.kt     Histograms, WB, noise/shadow noise, blur σ, DR EV, SceneProfile, metrics
-│   ├── AutoEnhancer.kt      7 transparent physical restoration profiles
-│   ├── Adjustments.kt       Immutable edit model (20 sliders + geometry + upscale)
-│   ├── Presets.kt           14 built-in editable looks
-│   └── ImageProcessor.kt    13-stage TrueLight pipeline
+│   ├── ImageAnalyzer.kt     Blockiness, CA fringe, motion tensor, blur σ, DR EV, SceneProfile, metrics
+│   ├── AutoEnhancer.kt      8 transparent physical restoration profiles
+│   ├── Adjustments.kt       Immutable edit model (25 sliders + geometry + quad + heal strokes + recipe encode)
+│   ├── Presets.kt           17 built-in editable looks
+│   └── ImageProcessor.kt    14-stage TrueLight v3 pipeline
 ├── io/BitmapIO.kt           Decode, encode, MediaStore, GPS-free EXIF copy, Proof Card composer
-└── ui/                      CompareImageView (split, zebras, focus peaking, zoom), HistogramView
+└── ui/                      CompareImageView (split, zebras, peaking, heal/WB/perspective tools), HistogramView
 ```
 
 ## Documentation

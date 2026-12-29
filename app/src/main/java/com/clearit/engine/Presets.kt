@@ -29,8 +29,36 @@ enum class Preset(val key: String, val adjustments: Adjustments) {
     DOCUMENT(
         "document",
         Adjustments(
-            docClean = 75f, contrast = 28f, blacks = -20f, whites = 18f,
+            docClean = 75f, deblock = 25f, contrast = 28f, blacks = -20f, whites = 18f,
             saturation = -75f, focusRescue = 55f, clarity = 22f, sharpening = 24f, noiseReduction = 18f,
+        )
+    ),
+
+    /** Adaptive 8×8 deblocking + 4:2:0 chroma clean + defringe for WhatsApp/web/screenshot JPEGs. */
+    ARTIFACT_CLEAN(
+        "artifact_clean",
+        Adjustments(
+            smartHdr = 18f, contrast = 8f, deblock = 75f, defringe = 45f,
+            focusRescue = 28f, sharpening = 20f, noiseReduction = 18f, colorNoiseReduction = 42f,
+        )
+    ),
+
+    /** Pore-preserving frequency-separation skin smoothing + soft natural Oklab warmth. */
+    SMOOTH_PORTRAIT(
+        "smooth_portrait",
+        Adjustments(
+            smartHdr = 22f, highlights = -18f, shadows = 18f, temperature = 5f,
+            vibrance = 10f, skinSmooth = 52f, focusRescue = 18f, sharpening = 10f,
+            noiseReduction = 12f, colorNoiseReduction = 20f,
+        )
+    ),
+
+    /** Directional motion-shake deconvolution + optical focus rescue + chromatic defringe. */
+    MOTION_RESCUE(
+        "motion_rescue",
+        Adjustments(
+            smartHdr = 15f, contrast = 10f, motionDeblur = 65f, focusRescue = 35f,
+            defringe = 25f, clarity = 10f, sharpening = 16f, noiseReduction = 12f, colorNoiseReduction = 18f,
         )
     ),
 

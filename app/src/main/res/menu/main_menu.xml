@@ -49,6 +49,14 @@
         android:title="@string/action_focus_peaking"
         app:showAsAction="never" />
     <item
+        android:id="@+id/action_copy_recipe"
+        android:title="@string/action_copy_recipe"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/action_paste_recipe"
+        android:title="@string/action_paste_recipe"
+        app:showAsAction="never" />
+    <item
         android:id="@+id/action_reset"
         android:icon="@drawable/ic_reset"
         android:title="@string/action_reset"

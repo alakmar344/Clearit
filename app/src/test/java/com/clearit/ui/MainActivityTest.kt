@@ -118,7 +118,7 @@ class MainActivityTest {
             scenario.onActivity { activity ->
                 assertEquals(View.VISIBLE, activity.findViewById<View>(R.id.emptyState).visibility)
                 val tabs = activity.findViewById<TabLayout>(R.id.tabs)
-                assertEquals(7, tabs.tabCount)
+                assertEquals(8, tabs.tabCount)
                 for (i in 0 until tabs.tabCount) {
                     tabs.getTabAt(i)!!.select()
                     shadowOf(Looper.getMainLooper()).idle()
@@ -168,12 +168,32 @@ class MainActivityTest {
             // Verify live proof metrics computed
             assertNotNull(vm.state.value.afterMetrics)
 
+            // v3 WB neutral picker + Heal stroke + Recipe paste
+            vm.pickWhiteBalance(com.clearit.engine.NormPoint(0.5f, 0.5f))
+            waitFor { !vm.state.value.rendering }
+            assertTrue("blue-tinted sample picks warm temp", vm.state.value.adjustments.temperature > 0f)
+
+            vm.addHealStroke(
+                com.clearit.engine.HealMode.REMOVE,
+                0.04f,
+                listOf(com.clearit.engine.NormPoint(0.5f, 0.5f)),
+            )
+            waitFor { !vm.state.value.rendering }
+            assertEquals(1, vm.state.value.adjustments.healStrokes.size)
+            vm.undoLastHealStroke()
+            waitFor { !vm.state.value.rendering }
+            assertEquals(0, vm.state.value.adjustments.healStrokes.size)
+
+            assertTrue(vm.applyRecipe(Preset.ARTIFACT_CLEAN.adjustments.encodeSliders()))
+            waitFor { !vm.state.value.rendering }
+            assertEquals(75f, vm.state.value.adjustments.deblock, 0f)
+
             // Preset, undo, redo
             vm.applyPreset(Preset.BLACK_AND_WHITE)
             waitFor { !vm.state.value.rendering }
             assertEquals(-100f, vm.state.value.adjustments.saturation, 0f)
             vm.undo()
-            assertEquals(auto, vm.state.value.adjustments)
+            assertEquals(75f, vm.state.value.adjustments.deblock, 0f)
             vm.redo()
             assertEquals(-100f, vm.state.value.adjustments.saturation, 0f)
 
