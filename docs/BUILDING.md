@@ -1,99 +1,82 @@
 # Building, signing and releasing
 
 ## Requirements
-- JDK 17
-- Android SDK with `platforms;android-34` and `build-tools;34.0.0`
-  (Android Studio Hedgehog or newer installs these automatically)
-- Point the build at the SDK with `ANDROID_HOME` or a `local.properties` file containing
-  `sdk.dir=/path/to/Android/sdk` (this file is git-ignored)
+- **JDK 17+**
+- **Android SDK** with `platforms;android-34` and `build-tools;34.0.0`
+- Point Gradle at the SDK via `ANDROID_HOME` or a git-ignored `local.properties` file containing `sdk.dir=/path/to/Android/sdk`
 
-The Gradle wrapper (Gradle 8.7) is committed — always use `./gradlew`.
+Always use the committed Gradle wrapper (`./gradlew`, Gradle 8.7).
 
 ## Common tasks
 
 | Command | Result |
 |---|---|
-| `./gradlew testDebugUnitTest` | Runs engine unit tests and the Robolectric UI test (reports in `app/build/reports/tests/`). The first run downloads Robolectric's Android runtime. |
+| `./gradlew testDebugUnitTest` | Runs all pure-Kotlin engine tests and Robolectric UI tests (reports in `app/build/reports/tests/`) |
 | `./gradlew assembleDebug` | `app/build/outputs/apk/debug/app-debug.apk` (package `com.clearit.debug`, installs side by side with release) |
 | `./gradlew assembleRelease` | `app/build/outputs/apk/release/app-release.apk` (R8-minified, resource-shrunk) |
 | `./gradlew lintDebug` | Android lint |
-| `./gradlew installDebug` | Build and install on a connected device |
+| `./gradlew installDebug` | Build and install on a connected device/emulator |
 
 ## Versioning
 
-The version lives in **`version.properties`**:
+The app version lives in **`version.properties`** (single source of truth):
 
 ```properties
-versionName=1.new
-versionCode=1
+versionName=3.0.0
+versionCode=3
 ```
 
-`versionName` becomes the release tag `v<versionName>` (here **`v1.new`**). For the next
-release bump both values (versionCode must increase for Android to accept the update).
+`versionName` becomes the release tag `v<versionName>` (e.g. **`v3.0.0`**). Every CI release build computes:
+
+```text
+CLEARIT_VERSION_CODE = versionCode * 10000 + GITHUB_RUN_NUMBER
+```
+
+so sequential builds of the same version always carry a strictly increasing Android `versionCode` and update in place. When starting a new release (e.g. `3.1.0`), bump both `versionName` and `versionCode` in `version.properties`.
 
 ## Release signing
 
-`app/build.gradle.kts` reads the release key from environment variables:
+`app/build.gradle.kts` reads signing credentials from environment variables:
 
 | Variable | Meaning |
 |---|---|
-| `CLEARIT_KEYSTORE_FILE` | Path to the `.jks` keystore |
+| `CLEARIT_KEYSTORE_FILE` | Path to the PKCS12 / `.jks` keystore |
 | `CLEARIT_KEYSTORE_PASSWORD` | Keystore password |
 | `CLEARIT_KEY_ALIAS` | Key alias |
 | `CLEARIT_KEY_PASSWORD` | Key password |
 
-If `CLEARIT_KEYSTORE_FILE` is unset, release builds are signed with the debug key so the APK
-is still installable (fine for testing, but updates between builds signed by different
-debug keys require uninstalling first).
+On forks or local builds without `CLEARIT_KEYSTORE_FILE`, release builds fall back to the local debug key so they stay installable.
 
-Create a key once and keep it safe — losing it means users can't update:
+### Permanent signing secrets on `alakmar344/Clearit`
 
-```bash
-keytool -genkeypair -v -keystore clearit-release.jks -keyalg RSA -keysize 4096 \
-  -validity 10000 -alias clearit
+The upstream repository has all 4 secrets configured with a permanent **4096-bit RSA PKCS12 keystore** (alias `clearit`, valid 10,000 days):
+
+- `CLEARIT_KEYSTORE_BASE64`
+- `CLEARIT_KEYSTORE_PASSWORD`
+- `CLEARIT_KEY_ALIAS`
+- `CLEARIT_KEY_PASSWORD`
+
+Public certificate SHA-256 fingerprint (safe to verify against every downloaded APK):
+
+```text
+18:64:24:EF:5A:CA:83:CD:0D:E2:65:13:90:F0:29:62:8D:FA:E9:18:EF:EB:9B:A4:A3:3A:DF:FA:D0:07:B2:6D
 ```
 
-### GitHub secrets for the Release workflow
-
-On `alakmar344/Clearit`, the following secrets are configured with a permanent 4096-bit RSA release keystore (PKCS12, alias `clearit`, valid 10,000 days) so every release from **v3.0.0** onward updates in place without uninstalling:
-
-| Secret | Value |
-|---|---|
-| `CLEARIT_KEYSTORE_BASE64` | `base64 -w0 clearit-release.jks` |
-| `CLEARIT_KEYSTORE_PASSWORD` | keystore password |
-| `CLEARIT_KEY_ALIAS` | `clearit` |
-| `CLEARIT_KEY_PASSWORD` | key password |
-
-Public certificate SHA-256 fingerprint:
-`18:64:24:EF:5A:CA:83:CD:0D:E2:65:13:90:F0:29:62:8D:FA:E9:18:EF:EB:9B:A4:A3:3A:DF:FA:D0:07:B2:6D`
-
-> **Important:** Never delete or overwrite these 4 GitHub secrets — rotating the key would force users to uninstall once again. `Release.yml` refuses to silently ship debug-signed builds on `alakmar344/Clearit`.
+> **Never delete or overwrite these 4 GitHub secrets.** Rotating the signing key forces every user to uninstall and reinstall.
 
 ## CI workflows
 
-> **Setup note:** the v1 workflows are in [`ci/workflows/`](../ci/workflows/) because the
-> tool that pushed this branch can't write to `.github/workflows/` (GitHub requires the
-> `workflow` permission). Copy them into `.github/workflows/` once using the GitHub website;
-> [`ci/README.md`](../ci/README.md) has the two-minute steps. Until then, the original
-> *Build Android APK* workflow keeps running unchanged.
+The active workflows live under `.github/workflows/` (mirrored under `ci/workflows/`):
 
-### Build Android APK (`build-apk.yml`)
-On every push to main/master, every PR and on demand: runs unit tests, builds the debug APK
-and uploads it as the `clearit-debug-apk` artifact (plus test reports).
+### Build Android APK ([`.github/workflows/build-apk.yml`](../.github/workflows/build-apk.yml))
+Triggered on pushes to `main`/`master`, every pull request, and manual dispatch. Runs `./gradlew testDebugUnitTest` and `./gradlew assembleDebug`, uploading `unit-test-reports` and `clearit-debug-apk`.
 
-### Release (`release.yml`): same version, rolling updates
-Keeps **one GitHub Release per version**, `v<versionName>` (currently **`v1.new`**), with
-`clearit-v1.new.apk` and its SHA-256 checksum attached.
+### Release ([`.github/workflows/Release.yml`](../.github/workflows/Release.yml))
+Triggered on pushes to `main`/`master`, matching `v*` tags, and manual dispatch.
+1. Reads `versionName` and `versionCode` from `version.properties` and validates any `v*` tag matches.
+2. Decodes and verifies the permanent release keystore from GitHub secrets — **fails immediately on `alakmar344/Clearit` if any secret is missing** instead of silently shipping a debug-signed APK.
+3. Runs `./gradlew --no-daemon testDebugUnitTest assembleRelease`.
+4. Copies `clearit-v<versionName>.apk`, generates `.sha256`, extracts the APK's public signing certificate SHA-256 fingerprint, and appends build metadata to `docs/releases/v<versionName>.md` (falling back to `CHANGELOG.md`).
+5. Creates or updates the GitHub Release `v<versionName>` (always accessible at **[Releases → Latest](https://github.com/alakmar344/Clearit/releases/latest)**).
 
-- Every push or merge to main/master rebuilds the APK and **replaces the files on the
-  existing release**, creating the release first if needed. The notes are refreshed with
-  the build number and commit.
-- The version name stays `1.new`. Each build gets
-  `versionCode = versionCode × 10000 + workflow run number` (through the
-  `CLEARIT_VERSION_CODE` environment variable), so phones install every new APK as an update.
-- Pushing a tag `v*` (must match `version.properties`) or **Actions → Release → Run
-  workflow** does the same.
-- Release notes come from `docs/releases/v<versionName>.md` (falls back to `CHANGELOG.md`).
-
-To start a genuinely new version, change `versionName` and bump `versionCode` in
-`version.properties`; the next push creates a new release next to the old one.
+> Keep `.github/workflows/Release.yml` and `ci/workflows/release.yml` in sync when editing release CI.

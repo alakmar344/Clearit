@@ -101,11 +101,11 @@ jobs:
           apk="clearit-${{ steps.version.outputs.tag }}.apk"
           cp app/build/outputs/apk/release/app-release.apk "${apk}"
           sha256sum "${apk}" > "${apk}.sha256"
-          cert_sha256=$(keytool -printcert -jarfile "${apk}" | awk '/SHA256:/{print $2; exit}' || true)
+          cert_sha256=$(keytool -printcert -jarfile "${apk}" | grep -oE '([0-9A-Fa-f]{2}:){31}[0-9A-Fa-f]{2}' | head -n 1 || true)
           if [[ -z "${cert_sha256}" && -n "${ANDROID_HOME:-}" ]]; then
             apksigner_bin=$(find "${ANDROID_HOME}/build-tools" -name apksigner | sort -V | tail -n 1 || true)
             if [[ -n "${apksigner_bin}" ]]; then
-              cert_sha256=$("${apksigner_bin}" verify --print-certs "${apk}" | awk -F': ' '/certificate SHA-256 digest/{print toupper($2); exit}' || true)
+              cert_sha256=$("${apksigner_bin}" verify --print-certs "${apk}" | grep -i 'SHA-256 digest' | grep -oE '[0-9a-fA-F]{64}' | head -n 1 | tr 'a-f' 'A-F' | sed 's/\(..\)/\1:/g; s/:$//' || true)
             fi
           fi
           notes="docs/releases/${{ steps.version.outputs.tag }}.md"
