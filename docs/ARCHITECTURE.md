@@ -1,12 +1,12 @@
-# Clearit TrueLight™ Architecture (v2.0.0)
+# Clearit TrueLight™ v3 Architecture (v3.0.0)
 
 ## Layers
 
 ```
 MainActivity  ──observes──▶  EditorViewModel  ──calls──▶  engine (pure Kotlin, zero Android imports)
-   │  (tabs, Auto profiles,       │  (state, history,       ImageProcessor, OpticalFilters, GuidedFilter,
-   │   proof report, dialogs)     │   metrics, export)      LinearImage, Oklab, AutoEnhancer, ImageAnalyzer
-   ▼                              ▼
+   │  (8 tabs, Retouch,           │  (state, history,       ImageProcessor, OpticalRestore, Inpainter,
+   │   recipes, proof report)     │   heal/WB/quad, export) Perspective, OpticalFilters, GuidedFilter,
+   ▼                              ▼                         LinearImage, Oklab, AutoEnhancer, ImageAnalyzer
 ui/CompareImageView         io/BitmapIO  (decode / encode / MediaStore / GPS-free EXIF / Proof Card)
 ui/HistogramView
 ```
@@ -24,19 +24,21 @@ Neutral edits (`adj.isIdentity`) short-circuit immediately and return an exact c
 
 | # | Stage | Algorithm |
 |---|---|---|
-| 1 | Geometry | Lossless 90°/180°/270° rotation and horizontal/vertical flip. |
-| 2 | Noise reduction | Heteroscedastic Anscombe-like `sqrt(luma)` self-guided filter + **Oklab joint-guided chroma filter** guided by luminance `L` (zero color bleed across edges). |
-| 3 | Highlight reconstruction | Masked normalized convolution repairs single-channel clipped highlights (sunsets, flash) from nearby unclipped color ratios. |
-| 4 | Dehaze | He et al. dark-channel prior with **per-channel airlight** (top 0.1% dark-channel pixels) and **Fast Guided Filter** transmission refinement (zero skyline halos). |
-| 5 | Document flattening | Optional `DOC_CLEAN` guided local illumination normalization with dark-ink stroke protection. |
-| 6 | TrueLight Smart HDR | Multi-scale log-luminance guided base/detail decomposition (`coarse` + `mid` + `detail`) compresses only illumination around mid-grey while keeping shading and fine detail crisp. |
-| 7 | Tone & Color | Luminance-normalized linear WB & exposure gains → **AgX-inspired soft gamut compression** (hue-preserving highlight rolloff) → Fritsch–Carlson monotone curve → **Oklab hue-locked vibrance & saturation** with continuous skin-tone protection. |
-| 8 | Clarity & Texture | Zero-halo guided log-luminance local contrast (midtone-masked Clarity; noise-gated Texture). |
-| 9 | Focus Rescue | Damped, noise-gated **Richardson-Lucy optical PSF deconvolution** in linear luminance at **native sensor resolution** (before upscaling — physically exact and 4×–16× faster). |
-| 10 | Super-Resolution | Gamma-correct linear-light **Lanczos-3** resampling followed by **Irani–Peleg Iterative Back-Projection (IBP)** (3 luminance residual iterations, noise-damped). |
-| 11 | Output sharpening | Thresholded guided luma detail pass restoring minor resampling softness. |
-| 12 | Vignette | Radial optical falloff in linear light. |
-| 13 | Encode | Fast 4096-entry interpolated linear→sRGB LUT + deterministic **TPDF Interleaved Gradient Noise dithering** (±0.5 LSB, zero banding). |
+| 1a | Orientation | Lossless 90°/180°/270° rotation and horizontal/vertical flip. |
+| 2 | Retouch Heal & Red-Eye | Mapped source-space strokes: local bounding-box harmonic diffusion + best-match exemplar texture synthesis (`REMOVE`) or catchlight-preserving flash red-eye neutralizer (`RED_EYE`). |
+| 1b | Perspective & Straighten | Exact 8-DOF projective homography (`Perspective.warpQuad`) and `-15°..+15°` inscribed-crop tilt correction (`Perspective.straighten`). |
+| 3 | JPEG Deblock & Clean | Adaptive 8×8 macroblock loop filter + guided flat-zone ringing cleanup + 4:2:0 Oklab chroma deblocking (`OpticalRestore.deblockJpeg`). |
+| 4 | Noise reduction | Heteroscedastic Anscombe-like `sqrt(luma)` self-guided filter + **Oklab joint-guided chroma filter** guided by luminance `L`. |
+| 5 | Highlight repair & Defringe | Masked chromatic highlight reconstruction + edge-localized purple/green lateral CA defringe (`OpticalRestore.defringe`). |
+| 6 | Dehaze | He et al. dark-channel prior with per-channel airlight and Fast Guided Filter transmission refinement. |
+| 7 | Document flattening | Guided local illumination normalization with dark-ink stroke protection. |
+| 8 | TrueLight Smart HDR | Multi-scale log-luminance guided base/detail decomposition. |
+| 9 | Tone & Color | Luminance-normalized linear WB & exposure gains → AgX-inspired soft gamut compression → Fritsch–Carlson monotone curve → Oklab hue-locked vibrance & saturation with skin protection. |
+| 10 | Skin smooth | Oklab dual-band frequency separation smoothing mid-frequency blotches inside feathered `skinMask` while preserving micro-pores & edge landmarks (`OpticalRestore.skinSmooth`). |
+| 11 | Clarity & Texture | Zero-halo guided log-luminance local contrast & noise-gated texture. |
+| 12 | Focus & Motion Rescue | Isotropic RL PSF deconvolution + sparse oriented line-PSF directional motion RL deconvolution at native sensor resolution (`OpticalRestore.deconvolveMotion`). |
+| 13 | Super-Resolution | Gamma-correct linear-light **Lanczos-3** + **Irani–Peleg Iterative Back-Projection (IBP)**. |
+| 14 | Output Sharpen, Vignette & Encode | Thresholded guided luma sharpening, linear radial vignette, and deterministic **TPDF Interleaved Gradient Noise dithering**. |
 
 ## Fast Guided Image Filter (`GuidedFilter`)
 

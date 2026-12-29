@@ -3,7 +3,7 @@
 
     <!-- Empty state -->
     <string name="empty_title">Optical clarity, zero AI guesswork</string>
-    <string name="empty_body">32-bit linear-light restoration, halo-free Smart HDR, optical Focus Rescue and Lanczos super-res — 100%% on-device with zero hallucination.</string>
+    <string name="empty_body">32-bit linear-light restoration, Smart Heal, JPEG deblock, optical Focus &amp; Motion Rescue, perspective flatten — 100%% offline with zero hallucinations.</string>
 
     <!-- Toolbar -->
     <string name="action_open">Open photo</string>
@@ -15,6 +15,8 @@
     <string name="action_histogram">Histogram</string>
     <string name="action_zebras">Clipping zebras</string>
     <string name="action_focus_peaking">Focus peaking</string>
+    <string name="action_copy_recipe">Copy edit recipe</string>
+    <string name="action_paste_recipe">Paste edit recipe</string>
     <string name="action_reset">Reset all</string>
     <string name="action_help">How to use</string>
     <string name="action_about">About</string>
@@ -25,6 +27,7 @@
     <string name="tab_light">Light</string>
     <string name="tab_color">Color</string>
     <string name="tab_detail">Detail</string>
+    <string name="tab_retouch">Retouch</string>
     <string name="tab_effects">Effects</string>
     <string name="tab_transform">Size &amp; Rotate</string>
 
@@ -38,6 +41,7 @@
     <string name="profile_focus_rescue">Focus Rescue</string>
     <string name="profile_document">Doc &amp; Board</string>
     <string name="profile_portrait">Portrait</string>
+    <string name="profile_artifact_clean">Clean JPEG</string>
     <string name="auto_strength">Strength</string>
     <string name="percent">%1$d%%</string>
     <string name="auto_scope">Auto adjusts</string>
@@ -55,6 +59,7 @@
     <string name="scene_soft">Soft focus</string>
     <string name="scene_portrait">Portrait (skin protected)</string>
     <string name="scene_document">Document / whiteboard</string>
+    <string name="scene_compressed_jpeg">Compressed JPEG</string>
     <string name="analysis_exposure">Exposure: %1$s (median %2$d%% · DR %3$.1f EV)</string>
     <string name="analysis_exposure_dark">underexposed</string>
     <string name="analysis_exposure_bright">overexposed</string>
@@ -70,16 +75,21 @@
     <string name="analysis_level_medium">moderate</string>
     <string name="analysis_level_high">high</string>
     <string name="analysis_detail">Fine detail: %1$s (haze %2$d%%)</string>
+    <string name="analysis_artifacts">JPEG blocks %1$d%% · CA fringe %2$d%% · tilt %3$+.1f°</string>
+    <string name="analysis_motion">Shake anisotropy %1$d%% · angle %2$d°</string>
     <string name="analysis_clipping">Clipped shadows %1$.1f%% · clipped highlights %2$.1f%%</string>
     <string name="proof_delta_header">Measured Before → After:</string>
-    <string name="proof_delta_line">DR %1$.1f → %2$.1f EV · Clip %3$.1f%% → %4$.1f%% · Noise σ %5$.1f → %6$.1f · Detail %7$+d%%</string>
+    <string name="proof_delta_line">DR %1$.1f → %2$.1f EV · Clip %3$.1f%% → %4$.1f%% · Noise σ %5$.1f → %6$.1f · Detail %7$+d%% · Blocks %8$d%% → %9$d%%</string>
 
     <!-- Presets -->
-    <string name="presets_hint">Presets replace all sliders but keep rotation and upscale. Tap one, then fine-tune.</string>
+    <string name="presets_hint">Presets replace all sliders but keep rotation, heal spots, perspective and upscale. Tap one, then fine-tune.</string>
     <string name="preset_original">Original</string>
     <string name="preset_true_hdr">TrueLight HDR</string>
     <string name="preset_optical_rescue">Focus Rescue</string>
     <string name="preset_document">Doc &amp; Text</string>
+    <string name="preset_artifact_clean">Clean JPEG</string>
+    <string name="preset_smooth_portrait">Smooth Portrait</string>
+    <string name="preset_motion_rescue">De-Shake</string>
     <string name="preset_clearit">Clearit</string>
     <string name="preset_vivid">Vivid</string>
     <string name="preset_portrait">Portrait</string>
@@ -90,6 +100,16 @@
     <string name="preset_warm">Warm</string>
     <string name="preset_cool">Cool</string>
     <string name="preset_bw">Black &amp; white</string>
+    <string name="user_recipes_title">Your saved recipes</string>
+    <string name="save_recipe_button">Save current look</string>
+    <string name="save_recipe_title">Save custom recipe</string>
+    <string name="save_recipe_hint">Recipe name (stored on this device only)</string>
+    <string name="user_recipes_hint">Tap to apply a saved recipe. Long-press to delete it.</string>
+    <string name="recipe_saved">Saved recipe “%1$s”</string>
+    <string name="recipe_deleted">Deleted recipe “%1$s”</string>
+    <string name="recipe_copied">Edit recipe copied to clipboard</string>
+    <string name="recipe_pasted">Edit recipe applied from clipboard</string>
+    <string name="recipe_clipboard_empty">No Clearit edit recipe found on the clipboard</string>
 
     <!-- Sliders -->
     <string name="adj_smart_hdr">Smart HDR</string>
@@ -104,7 +124,12 @@
     <string name="adj_vibrance">Vibrance</string>
     <string name="adj_saturation">Saturation</string>
     <string name="adj_focus_rescue">Focus rescue</string>
+    <string name="adj_motion_deblur">Motion deblur</string>
+    <string name="adj_motion_angle">Shake angle</string>
     <string name="adj_doc_clean">Doc &amp; board</string>
+    <string name="adj_deblock">JPEG deblock</string>
+    <string name="adj_defringe">Defringe (CA)</string>
+    <string name="adj_skin_smooth">Skin smooth</string>
     <string name="adj_clarity">Clarity</string>
     <string name="adj_texture">Texture</string>
     <string name="adj_dehaze">Dehaze</string>
@@ -114,12 +139,44 @@
     <string name="adj_vignette">Vignette</string>
     <string name="slider_hint">Long-press a slider name to reset it. All math runs in 32-bit float linear light.</string>
     <string name="value_exposure">%1$+.2f EV</string>
+    <string name="value_degrees">%1$d°</string>
+    <string name="value_tilt">%1$+.1f°</string>
+
+    <!-- Retouch panel -->
+    <string name="retouch_tool_title">Deterministic retouch tool (Zero AI)</string>
+    <string name="tool_view">View</string>
+    <string name="tool_heal">Heal</string>
+    <string name="tool_red_eye">Red-eye</string>
+    <string name="tool_wb_pick">Pick WB</string>
+    <string name="tool_perspective">Perspective</string>
+    <string name="brush_size">Brush size</string>
+    <string name="heal_spots_count">Spots: %1$d</string>
+    <string name="heal_undo_last">Undo spot</string>
+    <string name="heal_clear_all">Clear spots</string>
+    <string name="perspective_auto">Auto-detect</string>
+    <string name="perspective_apply">Apply flatten</string>
+    <string name="perspective_clear">Clear warp</string>
+    <string name="retouch_hint_view">Pick a tool above: Heal removes blemishes/wires/text using real surrounding pixels, Red-eye neutralizes flash pupils, Pick WB sets exact white balance from any grey/white area, and Perspective flattens skewed documents.</string>
+    <string name="retouch_hint_heal">Brush over any spot, dust speck, wire, or small text. Clearit fills seamlessly from real surrounding texture — zero AI hallucinations.</string>
+    <string name="retouch_hint_red_eye">Tap directly on each red flash pupil. Specular white eye catchlights stay untouched.</string>
+    <string name="retouch_hint_wb">Tap any neutral white or grey surface in the photo to lock exact linear-light Temperature &amp; Tint.</string>
+    <string name="retouch_hint_perspective">Drag the 4 corner pins to align a document, whiteboard, receipt, or sign — then tap Apply flatten.</string>
+    <string name="retouch_unwarp_hint">Clear perspective warp and straighten before painting heal spots.</string>
+    <string name="wb_picked">White balance set: Temp %1$+d · Tint %2$+d</string>
+    <string name="info_tool_heal">Heal mode: paint unwanted spots</string>
+    <string name="info_tool_red_eye">Red-eye mode: tap red pupils</string>
+    <string name="info_tool_wb">WB picker: tap a neutral grey/white area</string>
+    <string name="info_tool_perspective">Perspective mode: drag 4 corners</string>
 
     <!-- Transform -->
     <string name="rotate_left">Rotate left</string>
     <string name="rotate_right">Rotate right</string>
     <string name="flip_horizontal">Flip horizontal</string>
     <string name="flip_vertical">Flip vertical</string>
+    <string name="straighten_label">Straighten</string>
+    <string name="auto_level_horizon">Auto-level horizon</string>
+    <string name="horizon_leveled">Horizon leveled by %1$+.1f°</string>
+    <string name="horizon_already_level">Horizon already looks level</string>
     <string name="upscale_title">Optical super-resolution</string>
     <string name="upscale_hint">Linear-light Lanczos-3 resampling + Iterative Back-Projection (IBP) for provably faithful, sharp, alias-free enlargements with zero AI hallucinations. Applied on save.</string>
     <string name="upscale_factor">%1$d×</string>
@@ -161,9 +218,9 @@
     <string name="no_image">Open a photo first.</string>
 
     <!-- Help / about -->
-    <string name="help_title">How to use Clearit TrueLight</string>
-    <string name="help_body">1. Open a photo (or share to Clearit from any app).\n\n2. AUTO: choose Smart Auto or a specialized physical profile (Backlit HDR, Night Clean, Haze Cut, Focus Rescue, Doc &amp; Board, Portrait). The Optical Proof Report shows real Before → After measurements.\n\n3. MANUAL: 20 transparent sliders in Light, Color, Detail and Effects — all running in 32-bit float linear light with zero-halo guided filters and hue-locked Oklab color. Long-press a slider name to reset it.\n\n4. INSPECT: long-press the photo to peek, turn on Compare for a draggable split view, or toggle Clipping Zebras / Focus Peaking in the ⋮ menu.\n\n5. SIZE &amp; ROTATE: lossless rotate/flip and Lanczos-3 + Iterative Back-Projection super-resolution (2×–4×).\n\n6. SAVE: full-resolution JPEG / PNG / WebP, or tick “Before / After proof card” to share the measured transformation.</string>
+    <string name="help_title">How to use Clearit TrueLight v3</string>
+    <string name="help_body">1. Open a photo (or share to Clearit from any app).\n\n2. AUTO: choose Smart Auto or one of 8 physical profiles (including Clean JPEG for compressed WhatsApp/web photos). The Optical Proof Report measures real Before → After deltas.\n\n3. MANUAL: 25 transparent sliders in Light, Color, Detail and Effects — including JPEG Deblock, Optical Defringe, Pore-Preserving Skin Smooth, and Directional Motion Deblur. Long-press any slider name to reset it.\n\n4. RETOUCH (Zero AI): brush over blemishes/wires/text with Heal, tap flash red-eyes, pick neutral White Balance from any grey/white area, or drag 4 Perspective corners to flatten documents.\n\n5. PRESETS &amp; RECIPES: save custom on-device recipes, or Copy/Paste edit recipes from the ⋮ menu.\n\n6. SIZE &amp; ROTATE: lossless rotate/flip, Auto-level horizon straighten, and Lanczos-3 IBP super-resolution (2×–4×).\n\n7. INSPECT &amp; SAVE: Compare split view, Clipping Zebras, Focus Peaking, full-res JPEG/PNG/WebP export, or Before / After Proof Card.</string>
     <string name="about_title">About Clearit</string>
-    <string name="about_body">Clearit %1$s — TrueLight Optical Engine\n\n32-bit float linear light · Oklab color · Fast Guided Filters · Richardson-Lucy optical deconvolution · Lanczos-3 IBP super-resolution · TPDF anti-banding.\n\n100%% offline — no internet permission, no accounts, no tracking, zero AI hallucination.</string>
+    <string name="about_body">Clearit %1$s — TrueLight v3 Optical Engine\n\n32-bit float linear light · Oklab color · Fast Guided Filters · Harmonic + Exemplar Smart Heal · JPEG 8×8 deblocking · Frequency-separation skin smooth · Lateral CA defringe · Isotropic &amp; Motion RL deconvolution · Projective homography · Lanczos-3 IBP super-res · TPDF anti-banding.\n\n100%% offline — zero internet permission, zero watermarks, zero AI hallucinations.</string>
     <string name="ok">OK</string>
 </resources>

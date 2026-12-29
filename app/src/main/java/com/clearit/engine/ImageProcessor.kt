@@ -1,41 +1,49 @@
 package com.clearit.engine
 
+import kotlin.math.abs
 import kotlin.math.max
-import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * **Clearit TrueLight™ 32-bit Floating-Point Linear-Light Image Engine.**
+ * **Clearit TrueLight™ v3 — 32-bit Floating-Point Linear-Light Optical Engine.**
  *
- * Every stage after decoding runs in unclamped linear-light float precision to eliminate 8-bit
- * quantization banding, gamma-error dark fringes, hue shifts under highlights, and halos:
+ * Every stage runs deterministically on-device with zero AI hallucinations, zero watermarks,
+ * and zero cloud uploads:
  *
- * 1. Geometry (rotate / flip) — lossless index remapping
- * 2. Noise reduction — heteroscedastic guided luma + Oklab joint-guided chroma denoise
- * 3. Chromatic highlight reconstruction — repairs single-channel clipped sunset/flash highlights
- * 4. Dehaze — He et al. per-channel dark-channel airlight + guided transmission refinement
- * 5. Document illumination flattening — evens harsh shadows on notes, receipts & whiteboards
- * 6. TrueLight Smart HDR — multi-scale guided log-luminance dynamic range recovery
- * 7. Tone & Color — linear WB/exposure + soft gamut compression + monotone tone curve +
- *    hue-locked Oklab vibrance/saturation with continuous skin-tone protection
- * 8. Clarity & Texture — zero-halo guided log-luminance local contrast & noise-gated texture
- * 9. Focus Rescue — damped, noise-gated Richardson-Lucy optical PSF deconvolution (at native
- *    sensor resolution before upscaling — physically exact and 4×–16× faster!)
- * 10. Super-Resolution Upscale — gamma-correct linear-light Lanczos-3 + Iterative Back-Projection
- * 11. Output Sharpening — thresholded guided luma sharpening
- * 12. Vignette — radial optical falloff in linear light
- * 13. Encode — deterministic triangular-PDF (TPDF) dithering back to 8-bit sRGB (zero banding!)
- *
- * All radii and PSF sigmas are resolution-independent fractions of the image size, so the 1600 px
- * preview faithfully predicts full-resolution exports. The source image is never mutated.
+ * 1. Geometry (rotate / flip / perspective quad homography / inscribed straighten)
+ * 2. Local retouch heal (harmonic diffusion + exemplar real-texture transfer & red-eye fix)
+ * 3. JPEG 8×8 deblocking & 4:2:0 Oklab chroma artifact rescue
+ * 4. Heteroscedastic guided luma + Oklab joint-guided chroma denoise
+ * 5. Chromatic highlight reconstruction & lateral CA defringe
+ * 6. Guided dark-channel dehaze (per-channel airlight)
+ * 7. Document illumination flattening
+ * 8. TrueLight Smart HDR (multi-scale halo-free log-luminance decomposition)
+ * 9. Tone & Color (linear WB/exposure, soft gamut compression, monotone curve, Oklab vibrance/sat)
+ * 10. Frequency-separation pore-preserving skin smooth (Oklab continuous mask + edge gate)
+ * 11. Zero-halo guided Clarity & noise-gated Texture
+ * 12. Focus Rescue (isotropic RL PSF deconvolution) & Motion Deblur (directional line-PSF RL)
+ * 13. Super-Resolution Upscale (linear-light Lanczos-3 + Irani–Peleg IBP)
+ * 14. Output sharpening, linear-light vignette & deterministic TPDF anti-banding encode
  */
 object ImageProcessor {
 
     /** Size of the image [process] will produce for a `width × height` source. */
     fun outputSize(width: Int, height: Int, adj: Adjustments, includeUpscale: Boolean = true): Pair<Int, Int> {
-        val (w, h) = Geometry.rotatedSize(width, height, adj.rotation)
+        val (rw, rh) = Geometry.rotatedSize(width, height, adj.rotation)
+        val (pw, ph) = adj.quad?.takeIf { it.isValid() }?.let { Perspective.quadOutputSize(rw, rh, it) } ?: (rw to rh)
         val s = if (includeUpscale) adj.upscale else 1
-        return w * s to h * s
+        return pw * s to ph * s
+    }
+
+    /**
+     * Applies orientation, perspective quad flattening, and straighten (without tone filters).
+     * Used by the UI for accurate un-edited before comparison and white-balance picking.
+     */
+    fun applyGeometry(source: PixelImage, adj: Adjustments): PixelImage {
+        var result = Geometry.apply(source, adj.rotation, adj.flipHorizontal, adj.flipVertical)
+        adj.quad?.takeIf { it.isValid() }?.let { result = Perspective.warpQuad(result, it) }
+        if (abs(adj.straighten) >= 0.05f) result = Perspective.straighten(result, adj.straighten)
+        return result
     }
 
     fun process(
@@ -49,27 +57,67 @@ object ImageProcessor {
             return source.copy()
         }
         val stages = Stages(progress)
-        val oriented = Geometry.apply(source, adj.rotation, adj.flipHorizontal, adj.flipVertical)
+
+        // Stage 1a: Lossless rotate/flip first so heal strokes map deterministically before warping.
+        var oriented = Geometry.apply(source, adj.rotation, adj.flipHorizontal, adj.flipVertical)
         val scale = if (includeUpscale) adj.upscale else 1
-        if (adj.isToneNeutral && scale == 1) {
+        val needsHeal = adj.healStrokes.isNotEmpty()
+        val hasWarp = adj.quad?.isValid() == true || abs(adj.straighten) >= 0.05f
+        if (adj.isToneNeutral && !needsHeal && scale == 1) {
+            adj.quad?.takeIf { it.isValid() }?.let { oriented = Perspective.warpQuad(oriented, it) }
+            if (abs(adj.straighten) >= 0.05f) oriented = Perspective.straighten(oriented, adj.straighten)
             stages.done(1f)
             return oriented
         }
 
-        // Measure base noise once before editing when noise-sensitive stages are active.
-        val needsNoiseEstimate = adj.smartHdr > 0f || adj.texture > 0f || adj.focusRescue > 0f || scale > 1
+        // Measure base noise/blur once when noise-sensitive stages are active.
+        val needsNoiseEstimate = adj.smartHdr > 0f || adj.texture > 0f ||
+            adj.focusRescue > 0f || adj.motionDeblur > 0f || scale > 1
         val rawNoise = if (needsNoiseEstimate) ImageAnalyzer.estimateNoise(oriented) else 0f
         val effectiveNoise = rawNoise * (1f - adj.noiseReduction / 130f).coerceIn(0.25f, 1f)
         val estimatedBlur = if (adj.focusRescue > 0f) ImageAnalyzer.estimateBlurRadius(oriented) else 0.9f
 
         var lin = LinearImage.fromPixelImage(oriented)
-        stages.done(0.06f)
+        stages.done(0.05f)
 
-        // Stage 2: Heteroscedastic guided luma + Oklab joint chroma noise reduction.
-        OpticalFilters.reduceNoise(lin, adj.noiseReduction / 100f, adj.colorNoiseReduction / 100f)
+        // Stage 2: Non-AI Heal / Object Remover & Red-Eye fix (in oriented space before any warp).
+        if (needsHeal) {
+            val mappedStrokes = adj.healStrokes.map { stroke ->
+                stroke.copy(
+                    points = stroke.points.map {
+                        Inpainter.mapSourceToOriented(it, adj.rotation, adj.flipHorizontal, adj.flipVertical)
+                    }
+                )
+            }
+            Inpainter.apply(lin, mappedStrokes)
+        }
+        stages.done(0.11f)
+
+        // Stage 1b: Optional 4-corner perspective warp & horizon straighten (after healing!).
+        if (hasWarp) {
+            var tmpPix = lin.toPixelImage(dither = false)
+            adj.quad?.takeIf { it.isValid() }?.let { tmpPix = Perspective.warpQuad(tmpPix, it) }
+            if (abs(adj.straighten) >= 0.05f) tmpPix = Perspective.straighten(tmpPix, adj.straighten)
+            lin = LinearImage.fromPixelImage(tmpPix)
+            if (adj.isToneNeutral && scale == 1) {
+                val out = lin.toPixelImage(dither = false)
+                stages.done(1f)
+                return out
+            }
+        }
         stages.done(0.16f)
 
-        // Stage 3: Chromatic highlight reconstruction when actively recovering bright tones.
+        // Stage 3: Adaptive 8×8 JPEG deblocking & 4:2:0 chroma cleanup.
+        if (adj.deblock > 0f) {
+            OpticalRestore.deblockJpeg(lin, adj.deblock / 100f)
+        }
+        stages.done(0.22f)
+
+        // Stage 4: Heteroscedastic guided luma + Oklab joint chroma noise reduction.
+        OpticalFilters.reduceNoise(lin, adj.noiseReduction / 100f, adj.colorNoiseReduction / 100f)
+        stages.done(0.29f)
+
+        // Stage 5: Chromatic highlight reconstruction & optical lateral CA defringe.
         val highlightRecovery = maxOf(
             if (adj.highlights < 0f) -adj.highlights / 100f else 0f,
             if (adj.exposure < 0f) (-adj.exposure / 2f).coerceAtMost(1f) else 0f,
@@ -78,29 +126,38 @@ object ImageProcessor {
         if (highlightRecovery > 0.05f) {
             Oklab.reconstructHighlights(lin, highlightRecovery)
         }
-        stages.done(0.21f)
+        if (adj.defringe > 0f) {
+            OpticalRestore.defringe(lin, adj.defringe / 100f)
+        }
+        stages.done(0.35f)
 
-        // Stage 4: Zero-halo guided dark-channel dehaze (per-channel airlight).
+        // Stage 6: Zero-halo guided dark-channel dehaze (per-channel airlight).
         OpticalFilters.dehaze(lin, adj.dehaze / 100f)
-        stages.done(0.28f)
+        stages.done(0.41f)
 
-        // Stage 5: Optional guided document/whiteboard illumination flattening.
+        // Stage 7: Optional guided document/whiteboard illumination flattening.
         if (adj.docClean > 0f) {
             OpticalFilters.flattenDocumentIllumination(lin, adj.docClean / 100f)
         }
-        stages.done(0.32f)
+        stages.done(0.45f)
 
-        // Stage 6: TrueLight multi-scale halo-free Smart HDR.
+        // Stage 8: TrueLight multi-scale halo-free Smart HDR.
         if (adj.smartHdr > 0f) {
             OpticalFilters.smartHdr(lin, adj.smartHdr / 100f, noiseSigma = effectiveNoise)
         }
-        stages.done(0.41f)
+        stages.done(0.52f)
 
-        // Stage 7: Linear WB + exposure + soft gamut compression + monotone tone curve + Oklab color.
+        // Stage 9: Linear WB + exposure + soft gamut compression + monotone tone curve + Oklab color.
         applyColorLinear(lin, adj)
-        stages.done(0.49f)
+        stages.done(0.59f)
 
-        // Stage 8: Zero-halo guided Clarity & noise-gated Texture.
+        // Stage 10: Pore-preserving frequency-separation skin smooth.
+        if (adj.skinSmooth > 0f) {
+            OpticalRestore.skinSmooth(lin, adj.skinSmooth / 100f)
+        }
+        stages.done(0.64f)
+
+        // Stage 11: Zero-halo guided Clarity & noise-gated Texture.
         if (adj.clarity != 0f) {
             OpticalFilters.guidedDetail(
                 lin,
@@ -110,8 +167,6 @@ object ImageProcessor {
                 midtoneMask = true,
             )
         }
-        stages.done(0.55f)
-
         if (adj.texture != 0f) {
             OpticalFilters.guidedDetail(
                 lin,
@@ -122,9 +177,9 @@ object ImageProcessor {
                 noiseThreshold = if (adj.texture > 0f) effectiveNoise else 0f,
             )
         }
-        stages.done(0.61f)
+        stages.done(0.70f)
 
-        // Stage 9: Optical PSF deconvolution (Focus Rescue) at native sensor resolution.
+        // Stage 12: Optical PSF deconvolution (Focus Rescue + Directional Motion Deblur) at native res.
         if (adj.focusRescue > 0f) {
             val psfSigma = (estimatedBlur * (0.6f + 0.5f * (adj.focusRescue / 100f))).coerceIn(0.55f, 1.85f)
             OpticalFilters.deconvolveFocus(
@@ -135,18 +190,29 @@ object ImageProcessor {
                 noiseSigma = effectiveNoise,
             )
         }
-        stages.done(0.70f)
+        if (adj.motionDeblur > 0f) {
+            val shakeLen = (2.2f + 5.8f * (adj.motionDeblur / 100f)).coerceIn(2f, 9f)
+            OpticalRestore.deconvolveMotion(
+                lin,
+                amount = adj.motionDeblur / 100f * 1.05f,
+                angleDeg = adj.motionAngle,
+                lengthPx = shakeLen,
+                iterations = if (lin.pixelCount > 6_000_000) 4 else 6,
+                noiseSigma = effectiveNoise,
+            )
+        }
+        stages.done(0.78f)
 
         val detailLongEdge = lin.longEdge
-        // Stage 10: Linear-light Lanczos-3 + Iterative Back-Projection super-resolution.
+        // Stage 13: Linear-light Lanczos-3 + Iterative Back-Projection super-resolution.
         if (scale > 1) {
             lin = Resampler.superResolveLinear(lin, scale, noiseSigma = effectiveNoise) { f ->
-                stages.within(0.70f, 0.88f, f)
+                stages.within(0.78f, 0.90f, f)
             }
         }
-        stages.done(0.88f)
+        stages.done(0.90f)
 
-        // Stage 11: Adaptive output sharpening (light touch after optical deconvolution/upscaling).
+        // Stage 14: Adaptive output sharpening + radial vignette + deterministic TPDF dithering.
         val sharpen = (adj.sharpening / 100f + 0.08f * (scale - 1)).coerceIn(0f, 1.3f)
         if (sharpen > 0f) {
             val radius = max(1, (detailLongEdge / 3000f * scale).roundToInt()).coerceAtMost(4)
@@ -159,19 +225,13 @@ object ImageProcessor {
                 noiseThreshold = max(0.8f, effectiveNoise * 0.9f),
             )
         }
-        stages.done(0.95f)
-
-        // Stage 12: Optical radial vignette in linear light.
         OpticalFilters.vignette(lin, adj.vignette / 100f)
-        stages.done(0.98f)
-
-        // Stage 13: Deterministic TPDF dithered encode back to 8-bit sRGB (zero sky banding!).
         val result = lin.toPixelImage(dither = true)
         stages.done(1f)
         return result
     }
 
-    /** Public helper applying Stage 7 color & tone mapping to a [PixelImage]. */
+    /** Public helper applying Stage 9 color & tone mapping to a [PixelImage]. */
     fun applyColor(image: PixelImage, adj: Adjustments): PixelImage {
         val toneNeutral = adj.exposure == 0f && adj.contrast == 0f && adj.highlights == 0f &&
             adj.shadows == 0f && adj.whites == 0f && adj.blacks == 0f &&
@@ -220,14 +280,12 @@ object ImageProcessor {
                 gg *= gains.green
                 bb *= gains.blue
             }
-            // Hue-preserving highlight roll-off whenever any channel exceeds linear 1.0.
             if (rr > 1f || gg > 1f || bb > 1f) {
                 Oklab.softGamutCompress(rr, gg, bb, gamutTmp)
                 rr = gamutTmp[0]; gg = gamutTmp[1]; bb = gamutTmp[2]
             }
 
             if (curve != null) {
-                // Apply the monotone tone curve in sRGB perceptual domain while preserving linearity.
                 val er = curve.eval(Srgb.fromLinearFast(rr)).coerceIn(0f, 1f)
                 val eg = curve.eval(Srgb.fromLinearFast(gg)).coerceIn(0f, 1f)
                 val eb = curve.eval(Srgb.fromLinearFast(bb)).coerceIn(0f, 1f)

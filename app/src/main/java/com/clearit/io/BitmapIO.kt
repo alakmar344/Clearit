@@ -309,7 +309,7 @@ object BitmapIO {
             canvas.drawText(text, xStart + pad * 0.7f, pad + badgeTextSize * 1.22f, badgePaint)
         }
         drawLabel("BEFORE", pad)
-        drawLabel("AFTER · TrueLight (No AI)", panelW + divider + pad)
+        drawLabel("AFTER · TrueLight v3 (Zero AI)", panelW + divider + pad)
 
         // Footer with measured physical metrics
         val footSize = max(16f, footerH * 0.30f)

@@ -55,7 +55,7 @@ keytool -genkeypair -v -keystore clearit-release.jks -keyalg RSA -keysize 4096 \
 
 ### GitHub secrets for the Release workflow
 
-In **Settings → Secrets and variables → Actions** add:
+On `alakmar344/Clearit`, the following secrets are configured with a permanent 4096-bit RSA release keystore (PKCS12, alias `clearit`, valid 10,000 days) so every release from **v3.0.0** onward updates in place without uninstalling:
 
 | Secret | Value |
 |---|---|
@@ -63,6 +63,11 @@ In **Settings → Secrets and variables → Actions** add:
 | `CLEARIT_KEYSTORE_PASSWORD` | keystore password |
 | `CLEARIT_KEY_ALIAS` | `clearit` |
 | `CLEARIT_KEY_PASSWORD` | key password |
+
+Public certificate SHA-256 fingerprint:
+`18:64:24:EF:5A:CA:83:CD:0D:E2:65:13:90:F0:29:62:8D:FA:E9:18:EF:EB:9B:A4:A3:3A:DF:FA:D0:07:B2:6D`
+
+> **Important:** Never delete or overwrite these 4 GitHub secrets — rotating the key would force users to uninstall once again. `Release.yml` refuses to silently ship debug-signed builds on `alakmar344/Clearit`.
 
 ## CI workflows
 

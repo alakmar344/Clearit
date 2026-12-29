@@ -1,5 +1,27 @@
 # Changelog
 
+## v3.0.0 — Zero-AI Restoration Suite & Permanent Signing
+
+Doubles down on Clearit's deterministic, watermark-free, zero-hallucination optical pipeline — adding classical computational-photography replacements for the top cloud "AI photo editor" workflows, plus permanent release signing so future updates install in place.
+
+### Added
+- **Smart Heal / Object Eraser** (`Inpainter`, `HealMode.REMOVE`): local bounding-box harmonic boundary diffusion + best-match exemplar high-frequency texture transfer (blemishes, dust, wires, small text).
+- **Red-Eye Flash Fix** (`HealMode.RED_EYE`): chromaticity-ratio red reflection neutralization preserving corneal catchlights.
+- **Exact White-Balance Neutral Picker** (`OpticalRestore.computeWbFromSample`): analytic von Kries inverse matching `ToneMapping.gains`.
+- **4-Corner Perspective Rectify & Auto Doc Quad** (`Perspective`): exact 8-DOF projective homography solved via partial-pivot Gaussian elimination + classical connected-component document detector.
+- **Straighten & Horizon Auto-Level** (`Perspective.straighten`, `estimateHorizonAngle`): `-15°..+15°` inscribed-crop tilt correction + Sobel edge-angle histogram auto-level.
+- **JPEG Deblock & Artifact Rescue** (`DEBLOCK` slider, `OpticalRestore.deblockJpeg`, `SceneProfile.COMPRESSED_JPEG`, `AutoProfile.ARTIFACT_CLEAN`): adaptive 8×8 macroblock boundary filter + 4:2:0 Oklab chroma deblocking + flat-zone ringing cleanup.
+- **Directional Motion Deblur** (`MOTION_DEBLUR` + `MOTION_ANGLE` sliders, `OpticalRestore.deconvolveMotion`): 2×2 structure-tensor anisotropy/angle estimator + sparse oriented line-PSF Richardson-Lucy deconvolution.
+- **Pore-Preserving Skin Smooth** (`SKIN_SMOOTH` slider, `OpticalRestore.skinSmooth`): Oklab dual-band frequency separation smoothing blotches while keeping authentic micro-pores and sharp facial features.
+- **Optical Defringe (Lateral CA)** (`DEFRINGE` slider, `OpticalRestore.defringe`): edge-localized purple/magenta & green/cyan fringe suppression.
+- **Interactive Retouch tab** (`Tab.RETOUCH`), custom saved local recipes (`SharedPreferences`), and **Copy / Paste Edit Recipe** clipboard actions.
+- **3 new flagship presets** (17 total): Clean JPEG, Smooth Portrait, De-Shake.
+- **Upgraded Optical Proof Report & Proof Card v3** showing JPEG blockiness %, CA fringe %, shake anisotropy/angle, and tilt°.
+- **Permanent 4096-bit RSA release signing** configured via GitHub Actions secrets; `Release.yml` now refuses to silently publish debug-signed APKs on `alakmar344/Clearit` and prints the public signing cert SHA-256.
+
+### Note on updating from v2.0.0
+Because v2.0.0 was signed with an ephemeral runner debug key, updating from v2.0.0 → v3.0.0 requires **one final uninstall**. All future updates from v3.0.0 onward install seamlessly in place.
+
 ## v2.0.0 — TrueLight Optical Clarity Engine
 
 A complete upgrade of Clearit's image engine to a 32-bit float linear-light, Oklab, and guided optical-physics pipeline — 100% on-device with zero AI hallucinations.

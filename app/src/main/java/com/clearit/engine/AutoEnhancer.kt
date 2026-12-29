@@ -24,8 +24,10 @@ enum class AutoProfile {
     FOCUS_RESCUE,
     /** Local guided illumination flattening + crisp ink deconvolution for notes, receipts & boards. */
     DOCUMENT,
-    /** Skin-tone-protected light, gentle micro-contrast, and soft natural texture for portraits. */
+    /** Skin-tone-protected light, frequency-separation pore-preserving smooth & natural warmth. */
     PORTRAIT,
+    /** Adaptive 8×8 JPEG deblocking + 4:2:0 chroma clean + optical defringe for compressed photos. */
+    ARTIFACT_CLEAN,
 }
 
 /** Which slider groups the auto-enhancer is allowed to change, how strongly, and which profile. */
@@ -56,6 +58,7 @@ object AutoEnhancer {
             SceneProfile.SOFT_FOCUS -> AutoProfile.FOCUS_RESCUE
             SceneProfile.DOCUMENT_TEXT -> AutoProfile.DOCUMENT
             SceneProfile.PORTRAIT -> AutoProfile.PORTRAIT
+            SceneProfile.COMPRESSED_JPEG -> AutoProfile.ARTIFACT_CLEAN
             SceneProfile.BALANCED -> AutoProfile.SMART_AUTO
         }
 
@@ -148,6 +151,10 @@ object AutoEnhancer {
                 blacks = minOf(blacks, -14f)
                 contrast = max(contrast, 12f)
             }
+            AutoProfile.ARTIFACT_CLEAN -> {
+                smartHdr = max(smartHdr, 16f)
+                contrast = max(contrast, 6f)
+            }
             else -> Unit
         }
 
@@ -216,13 +223,24 @@ object AutoEnhancer {
         } else if (a.sharpness < 4.5f && sigma < 4f) {
             28f
         } else 0f
+
+        // v3 deterministic restoration auto-triggers (strictly gated by measured artifacts!).
+        var deblock = if (a.jpegBlockiness > 0.18f) ((a.jpegBlockiness - 0.12f) * 115f).coerceIn(0f, 80f) else 0f
+        var defringe = if (a.fringeScore > 0.06f) ((a.fringeScore - 0.03f) * 350f).coerceIn(0f, 75f) else 0f
+        var skinSmooth = 0f
+        var motionDeblur = if (a.motionAnisotropy > 0.38f && a.blurSigma > 1.15f && sigma < 6f) {
+            ((a.motionAnisotropy - 0.30f) * 110f).coerceIn(0f, 65f)
+        } else 0f
+        val motionAngle = a.motionAngleDeg.coerceIn(0f, 179f)
         var docClean = 0f
 
         when (profile) {
             AutoProfile.NIGHT_CLEAN -> {
                 noise = max(noise, 48f)
                 colorNoise = max(colorNoise, 62f)
+                deblock = max(deblock, 20f)
                 focusRescue = focusRescue.coerceAtMost(20f)
+                motionDeblur = motionDeblur.coerceAtMost(18f)
                 sharpening = sharpening.coerceAtMost(14f)
             }
             AutoProfile.HAZE_CUT -> {
@@ -232,12 +250,14 @@ object AutoEnhancer {
             }
             AutoProfile.FOCUS_RESCUE -> {
                 focusRescue = max(focusRescue, ((a.blurSigma - 0.6f) * 75f).coerceIn(45f, 82f))
+                if (a.motionAnisotropy > 0.38f) motionDeblur = max(motionDeblur, 42f)
                 texture = max(texture, 14f)
                 clarity = max(clarity, 12f)
                 sharpening = max(sharpening, 20f)
             }
             AutoProfile.DOCUMENT -> {
                 docClean = 78f
+                deblock = max(deblock, 28f)
                 focusRescue = max(focusRescue, 58f)
                 clarity = max(clarity, 24f)
                 sharpening = max(sharpening, 26f)
@@ -245,17 +265,31 @@ object AutoEnhancer {
             }
             AutoProfile.PORTRAIT -> {
                 clarity = clarity.coerceAtMost(0f)
-                texture = (-14f).coerceAtMost(texture - 18f)
+                texture = (-6f).coerceAtMost(texture - 10f)
+                skinSmooth = 36f
                 focusRescue = focusRescue.coerceAtMost(28f)
                 noise = max(noise, 14f)
                 colorNoise = max(colorNoise, 20f)
+            }
+            AutoProfile.ARTIFACT_CLEAN -> {
+                deblock = max(deblock, 72f)
+                defringe = max(defringe, 40f)
+                colorNoise = max(colorNoise, 38f)
+                noise = max(noise, 18f)
+                focusRescue = max(focusRescue, 24f)
+                sharpening = max(sharpening, 18f)
             }
             else -> Unit
         }
 
         return base.copy(
             focusRescue = Adjustment.FOCUS_RESCUE.clamp(focusRescue),
+            motionDeblur = Adjustment.MOTION_DEBLUR.clamp(motionDeblur),
+            motionAngle = Adjustment.MOTION_ANGLE.clamp(motionAngle),
             docClean = Adjustment.DOC_CLEAN.clamp(docClean),
+            deblock = Adjustment.DEBLOCK.clamp(deblock),
+            defringe = Adjustment.DEFRINGE.clamp(defringe),
+            skinSmooth = Adjustment.SKIN_SMOOTH.clamp(skinSmooth),
             dehaze = Adjustment.DEHAZE.clamp(dehaze),
             noiseReduction = Adjustment.NOISE_REDUCTION.clamp(noise),
             colorNoiseReduction = Adjustment.COLOR_NOISE_REDUCTION.clamp(colorNoise),

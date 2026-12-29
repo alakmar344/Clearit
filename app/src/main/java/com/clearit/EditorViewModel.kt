@@ -10,13 +10,21 @@ import com.clearit.engine.Adjustments
 import com.clearit.engine.AutoEnhancer
 import com.clearit.engine.AutoOptions
 import com.clearit.engine.AutoProfile
+import com.clearit.engine.DocQuad
 import com.clearit.engine.Geometry
+import com.clearit.engine.HealMode
+import com.clearit.engine.HealStroke
 import com.clearit.engine.Histogram
 import com.clearit.engine.ImageAnalysis
 import com.clearit.engine.ImageAnalyzer
 import com.clearit.engine.ImageProcessor
+import com.clearit.engine.Inpainter
+import com.clearit.engine.NormPoint
+import com.clearit.engine.OpticalRestore
+import com.clearit.engine.Perspective
 import com.clearit.engine.PixelImage
 import com.clearit.engine.Preset
+import com.clearit.engine.Px
 import com.clearit.engine.QualityMetrics
 import com.clearit.engine.Resampler
 import com.clearit.io.BitmapIO
@@ -35,6 +43,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
@@ -72,12 +81,14 @@ sealed interface EditorEvent {
     data class Saved(val uri: Uri, val size: ImageSize, val limitedByMemory: Boolean, val share: Boolean) : EditorEvent
     data class Failed(val messageRes: Int, val detail: String?) : EditorEvent
     data class Info(val messageRes: Int) : EditorEvent
+    data class Message(val text: String) : EditorEvent
     data class AutoApplied(val profile: AutoProfile) : EditorEvent
 }
 
 /**
  * Holds the open image and edit state, renders previews (with live optical quality metrics),
- * and exports full-resolution photos or Before / After proof cards.
+ * manages non-AI retouch strokes, perspective homography, WB picking, and exports photos or
+ * Before / After proof cards.
  */
 class EditorViewModel(application: Application, private val saved: SavedStateHandle) : AndroidViewModel(application) {
 
@@ -90,6 +101,10 @@ class EditorViewModel(application: Application, private val saved: SavedStateHan
     private val _after = MutableStateFlow<Bitmap?>(null)
     val after: StateFlow<Bitmap?> = _after.asStateFlow()
 
+    /** Oriented but un-warped preview bitmap used when dragging 4-corner perspective pins. */
+    private val _oriented = MutableStateFlow<Bitmap?>(null)
+    val oriented: StateFlow<Bitmap?> = _oriented.asStateFlow()
+
     private val _histogram = MutableStateFlow<Histogram?>(null)
     val histogram: StateFlow<Histogram?> = _histogram.asStateFlow()
 
@@ -101,6 +116,7 @@ class EditorViewModel(application: Application, private val saved: SavedStateHan
     private var previewSource: PixelImage? = null
     private var draftSource: PixelImage? = null
     private var beforeGeometryKey: String? = null
+    private var orientedKey: String? = null
 
     private val history = ArrayList<Adjustments>()
     private var historyIndex = -1
@@ -122,10 +138,12 @@ class EditorViewModel(application: Application, private val saved: SavedStateHan
         _state.value = EditorState(sourceUri = uri, loading = true, adjustments = initial)
         _before.value = null
         _after.value = null
+        _oriented.value = null
         _histogram.value = null
         previewSource = null
         draftSource = null
         beforeGeometryKey = null
+        orientedKey = null
         history.clear()
         history += initial
         historyIndex = 0
@@ -190,6 +208,13 @@ class EditorViewModel(application: Application, private val saved: SavedStateHan
     fun applyPreset(preset: Preset) =
         setAdjustments(_state.value.adjustments.withSlidersFrom(preset.adjustments), preset)
 
+    fun applyRecipe(encodedSliders: String): Boolean {
+        if (encodedSliders.isBlank()) return false
+        val recipe = Adjustments.decode(encodedSliders)
+        setAdjustments(_state.value.adjustments.withSlidersFrom(recipe))
+        return true
+    }
+
     fun selectAutoProfile(profile: AutoProfile) {
         _state.update { it.copy(selectedAutoProfile = profile) }
     }
@@ -207,10 +232,93 @@ class EditorViewModel(application: Application, private val saved: SavedStateHan
 
     fun rotateClockwise() = setAdjustments(_state.value.adjustments.rotatedClockwise())
     fun rotateCounterClockwise() = setAdjustments(_state.value.adjustments.rotatedCounterClockwise())
-    fun flipHorizontal() = _state.value.adjustments.let { setAdjustments(it.copy(flipHorizontal = !it.flipHorizontal)) }
-    fun flipVertical() = _state.value.adjustments.let { setAdjustments(it.copy(flipVertical = !it.flipVertical)) }
+    fun flipHorizontal() = setAdjustments(_state.value.adjustments.flippedHorizontal())
+    fun flipVertical() = setAdjustments(_state.value.adjustments.flippedVertical())
     fun setUpscale(factor: Int) {
         if (factor != _state.value.adjustments.upscale) setAdjustments(_state.value.adjustments.copy(upscale = factor))
+    }
+
+    // ------------------------------------------------------------------ v3 deterministic retouch & geometry
+
+    fun addHealStroke(mode: HealMode, radius: Float, orientedPoints: List<NormPoint>) {
+        if (orientedPoints.isEmpty()) return
+        val adj = _state.value.adjustments
+        if (adj.quad != null || abs(adj.straighten) >= 0.05f) {
+            viewModelScope.launch { _events.send(EditorEvent.Info(R.string.retouch_unwarp_hint)) }
+            return
+        }
+        val sourcePts = orientedPoints.map {
+            Inpainter.mapOrientedToSource(it, adj.rotation, adj.flipHorizontal, adj.flipVertical)
+        }
+        val stroke = HealStroke(mode, radius.coerceIn(0.004f, 0.12f), sourcePts)
+        setAdjustments(adj.copy(healStrokes = adj.healStrokes + stroke))
+    }
+
+    fun undoLastHealStroke() {
+        val adj = _state.value.adjustments
+        if (adj.healStrokes.isEmpty()) return
+        setAdjustments(adj.copy(healStrokes = adj.healStrokes.dropLast(1)))
+    }
+
+    fun clearHealStrokes() {
+        val adj = _state.value.adjustments
+        if (adj.healStrokes.isEmpty()) return
+        setAdjustments(adj.copy(healStrokes = emptyList()))
+    }
+
+    /** Samples the un-edited oriented image around [orientedPoint] and sets exact neutral WB. */
+    fun pickWhiteBalance(orientedPoint: NormPoint) {
+        val src = previewSource ?: return
+        val adj = _state.value.adjustments
+        val geom = ImageProcessor.applyGeometry(src, adj)
+        val cx = (orientedPoint.x * (geom.width - 1)).roundToInt().coerceIn(0, geom.width - 1)
+        val cy = (orientedPoint.y * (geom.height - 1)).roundToInt().coerceIn(0, geom.height - 1)
+        var sr = 0; var sg = 0; var sb = 0; var cnt = 0
+        for (dy in -2..2) for (dx in -2..2) {
+            val p = geom[(cx + dx).coerceIn(0, geom.width - 1), (cy + dy).coerceIn(0, geom.height - 1)]
+            sr += Px.r(p); sg += Px.g(p); sb += Px.b(p); cnt++
+        }
+        val (temp, tint) = OpticalRestore.computeWbFromSample(sr / cnt, sg / cnt, sb / cnt)
+        setAdjustments(adj.copy(temperature = temp, tint = tint))
+        val msg = getApplication<Application>().getString(R.string.wb_picked, temp.roundToInt(), tint.roundToInt())
+        viewModelScope.launch { _events.send(EditorEvent.Message(msg)) }
+    }
+
+    fun setStraighten(angleDeg: Float, commitChange: Boolean) {
+        val clamped = angleDeg.coerceIn(Adjustments.MIN_STRAIGHTEN, Adjustments.MAX_STRAIGHTEN)
+        val next = _state.value.adjustments.copy(straighten = clamped)
+        if (commitChange) setAdjustments(next) else previewAdjustments(next)
+    }
+
+    fun autoLevelHorizon() {
+        val src = previewSource ?: return
+        val adj = _state.value.adjustments
+        val orientedImg = Geometry.apply(src, adj.rotation, adj.flipHorizontal, adj.flipVertical)
+        val angle = Perspective.estimateHorizonAngle(orientedImg)
+        if (abs(angle) < 0.35f) {
+            viewModelScope.launch { _events.send(EditorEvent.Info(R.string.horizon_already_level)) }
+        } else {
+            setAdjustments(adj.copy(straighten = angle))
+            val msg = getApplication<Application>().getString(R.string.horizon_leveled, angle)
+            viewModelScope.launch { _events.send(EditorEvent.Message(msg)) }
+        }
+    }
+
+    fun detectDocumentQuad(): DocQuad {
+        val src = previewSource ?: return DocQuad.DEFAULT_INSET
+        val adj = _state.value.adjustments
+        val orientedImg = Geometry.apply(src, adj.rotation, adj.flipHorizontal, adj.flipVertical)
+        return Perspective.detectDocumentQuad(orientedImg)
+    }
+
+    fun applyPerspectiveQuad(quad: DocQuad) {
+        if (!quad.isValid()) return
+        setAdjustments(_state.value.adjustments.copy(quad = quad, straighten = 0f))
+    }
+
+    fun clearPerspectiveQuad() {
+        if (_state.value.adjustments.quad == null) return
+        setAdjustments(_state.value.adjustments.copy(quad = null))
     }
 
     fun undo() {
@@ -269,14 +377,20 @@ class EditorViewModel(application: Application, private val saved: SavedStateHan
         }
     }
 
-    /** The "before" image only changes with geometry; it is cached per orientation. */
+    /** Updates cached oriented (un-warped) and full-geometry "before" bitmaps. */
     private fun updateBefore(adjustments: Adjustments) {
         val source = previewSource ?: return
-        val key = "${adjustments.rotation}|${adjustments.flipHorizontal}|${adjustments.flipVertical}"
-        if (key == beforeGeometryKey && _before.value != null) return
-        val rotated = Geometry.apply(source, adjustments.rotation, adjustments.flipHorizontal, adjustments.flipVertical)
-        _before.value = BitmapIO.toBitmap(rotated)
-        beforeGeometryKey = key
+        val oKey = "${adjustments.rotation}|${adjustments.flipHorizontal}|${adjustments.flipVertical}"
+        if (oKey != orientedKey || _oriented.value == null) {
+            val orientedImg = Geometry.apply(source, adjustments.rotation, adjustments.flipHorizontal, adjustments.flipVertical)
+            _oriented.value = BitmapIO.toBitmap(orientedImg)
+            orientedKey = oKey
+        }
+        val bKey = "$oKey|${adjustments.straighten}|${adjustments.quad?.encode()}"
+        if (bKey == beforeGeometryKey && _before.value != null) return
+        val geom = ImageProcessor.applyGeometry(source, adjustments)
+        _before.value = BitmapIO.toBitmap(geom)
+        beforeGeometryKey = bKey
     }
 
     // ------------------------------------------------------------------ export
@@ -295,7 +409,7 @@ class EditorViewModel(application: Application, private val saved: SavedStateHan
                     val limited: Boolean
                     if (proofCard) {
                         val beforeSrc = previewSource ?: BitmapIO.toPixelImage(BitmapIO.decode(app, uri, maxLongEdge = PREVIEW_LONG_EDGE))
-                        val orientedBefore = Geometry.apply(beforeSrc, adjustments.rotation, adjustments.flipHorizontal, adjustments.flipVertical)
+                        val orientedBefore = ImageProcessor.applyGeometry(beforeSrc, adjustments)
                         _state.update { it.copy(exportProgress = 0.2f) }
                         val enhanced = ImageProcessor.process(beforeSrc, adjustments, includeUpscale = false) { f ->
                             _state.update { it.copy(exportProgress = 0.2f + f * 0.65f) }
@@ -358,7 +472,7 @@ class EditorViewModel(application: Application, private val saved: SavedStateHan
             } else 0
             return String.format(
                 Locale.US,
-                "DR %.1f→%.1f EV  ·  Clip %.1f%%→%.1f%%  ·  Noise σ %.1f→%.1f  ·  Detail %+d%%  ·  100%% On-Device",
+                "DR %.1f→%.1f EV · Clip %.1f%%→%.1f%% · Noise σ %.1f→%.1f · Detail %+d%% · Block %d→%d%% · Zero AI",
                 before.dynamicRangeStops,
                 after.dynamicRangeStops,
                 before.totalClippedPercent,
@@ -366,6 +480,8 @@ class EditorViewModel(application: Application, private val saved: SavedStateHan
                 before.noiseSigma,
                 after.noiseSigma,
                 detailPct,
+                (before.jpegBlockiness * 100f).roundToInt(),
+                (after.jpegBlockiness * 100f).roundToInt(),
             )
         }
     }

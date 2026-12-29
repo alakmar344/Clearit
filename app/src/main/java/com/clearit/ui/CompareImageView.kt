@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.util.AttributeSet
 import android.view.GestureDetector
@@ -13,7 +14,11 @@ import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
 import com.clearit.R
+import com.clearit.engine.DocQuad
+import com.clearit.engine.HealMode
+import com.clearit.engine.NormPoint
 import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 
@@ -26,12 +31,23 @@ enum class OverlayMode {
     FOCUS_PEAKING,
 }
 
+/** Interactive non-AI canvas tool active on [CompareImageView]. */
+enum class CanvasTool {
+    VIEW,
+    HEAL_REMOVE,
+    HEAL_RED_EYE,
+    WB_PICK,
+    PERSPECTIVE,
+}
+
 /**
- * Image viewer with before/after comparison and optical inspection overlays:
- * - **Split mode**: a draggable divider with sleek pill handle shows "before" (left) and "after" (right).
- * - **Press and hold** anywhere (when not in split mode) to temporarily show the original.
+ * Image viewer with before/after comparison, optical inspection overlays, and interactive
+ * deterministic retouch tools:
+ * - **Split mode**: draggable divider with pill handle showing "before" (left) and "after" (right).
+ * - **Press and hold** (in [CanvasTool.VIEW] when not in split mode) to peek at original.
  * - **Pinch** to zoom (up to 8×), **drag** to pan, **double-tap** to toggle 1× / 3×.
- * - **Clipping Zebras** and **Focus Peaking** live overlays computed straight from the preview bitmap.
+ * - **Clipping Zebras** and **Focus Peaking** live diagnostic overlays.
+ * - **Heal / Erase**, **Red-Eye**, **WB Neutral Picker**, and **4-Corner Perspective Quad** tools.
  */
 class CompareImageView @JvmOverloads constructor(
     context: Context,
@@ -48,9 +64,13 @@ class CompareImageView @JvmOverloads constructor(
                 abs(old.width.toFloat() / old.height - value.width.toFloat() / value.height) > 0.02f
             field = value
             rebuildOverlay()
-            if (aspectChanged) resetZoom()
+            if (aspectChanged && activeTool != CanvasTool.PERSPECTIVE) resetZoom()
             invalidate()
         }
+
+    /** Un-warped oriented image shown when adjusting the 4-corner perspective quad. */
+    var orientedSource: Bitmap? = null
+        set(value) { field = value; if (activeTool == CanvasTool.PERSPECTIVE) invalidate() }
 
     var splitMode: Boolean = false
         set(value) { field = value; invalidate() }
@@ -63,13 +83,35 @@ class CompareImageView @JvmOverloads constructor(
             invalidate()
         }
 
-    /** Listener for "showing original" state changes (to update a label in the UI). */
+    var activeTool: CanvasTool = CanvasTool.VIEW
+        set(value) {
+            if (field == value) return
+            field = value
+            activeStroke.clear()
+            activeCorner = -1
+            if (value == CanvasTool.PERSPECTIVE) resetZoom()
+            invalidate()
+        }
+
+    /** Brush radius as a fraction of the image long edge (`0.004..0.12`). */
+    var brushRadiusFraction: Float = 0.03f
+
+    /** Editable perspective corners in normalized oriented-image space (`TL, TR, BR, BL`). */
+    var draftQuad: DocQuad? = null
+        set(value) { field = value; invalidate() }
+
     var onPeekChanged: ((Boolean) -> Unit)? = null
+    var onHealStroke: ((mode: HealMode, radius: Float, orientedPoints: List<NormPoint>) -> Unit)? = null
+    var onPickWhiteBalance: ((orientedPoint: NormPoint) -> Unit)? = null
+    var onQuadChanged: ((DocQuad) -> Unit)? = null
 
     private var overlayBitmap: Bitmap? = null
     private var peeking = false
     private var splitFraction = 0.5f
     private var draggingDivider = false
+    private var activeCorner = -1
+    private val activeStroke = ArrayList<NormPoint>()
+    private var strokePath = Path()
     private var zoom = 1f
     private var panX = 0f
     private var panY = 0f
@@ -98,6 +140,36 @@ class CompareImageView @JvmOverloads constructor(
         textSize = 11.5f * density
         isFakeBoldText = true
     }
+    private val healStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+        color = Color.argb(150, 255, 100, 120)
+    }
+    private val redEyePreviewPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 2f * density
+        color = Color.argb(220, 0, 210, 255)
+    }
+    private val quadFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.argb(38, 0, 230, 160)
+    }
+    private val quadLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 2.4f * density
+        color = Color.rgb(0, 230, 160)
+    }
+    private val cornerFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.WHITE
+    }
+    private val cornerStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 2.5f * density
+        color = Color.rgb(0, 200, 140)
+    }
+    private val quadPath = Path()
     private val dst = RectF()
     private val badgeRect = RectF()
     private val labelBefore = context.getString(R.string.label_before)
@@ -114,12 +186,15 @@ class CompareImageView @JvmOverloads constructor(
         invalidate()
     }
 
+    private fun displayBitmap(): Bitmap? =
+        if (activeTool == CanvasTool.PERSPECTIVE && orientedSource != null) orientedSource
+        else after ?: before
+
     private fun rebuildOverlay() {
         overlayBitmap?.recycle()
         overlayBitmap = null
         val src = after ?: return
         if (overlayMode == OverlayMode.NONE || src.isRecycled) return
-        // Build diagnostic overlay at capped size for crisp, instantaneous rendering.
         val maxEdge = 640
         val scale = min(1f, maxEdge.toFloat() / max(src.width, src.height))
         val w = max(3, (src.width * scale).toInt())
@@ -142,13 +217,9 @@ class CompareImageView @JvmOverloads constructor(
                         val r = (p shr 16) and 0xFF
                         val g = (p shr 8) and 0xFF
                         val b = p and 0xFF
-                        val stripe = ((x + y) / 4) and 1 == 0
-                        if (!stripe) continue
-                        if (r >= 253 && g >= 253 && b >= 253) {
-                            out[i] = crimson
-                        } else if (r <= 2 && g <= 2 && b <= 2) {
-                            out[i] = cyan
-                        }
+                        if (((x + y) / 4) and 1 != 0) continue
+                        if (r >= 253 && g >= 253 && b >= 253) out[i] = crimson
+                        else if (r <= 2 && g <= 2 && b <= 2) out[i] = cyan
                     }
                 }
             }
@@ -175,7 +246,7 @@ class CompareImageView @JvmOverloads constructor(
     }
 
     private fun computeDestination(): Boolean {
-        val bmp = after ?: before ?: return false
+        val bmp = displayBitmap() ?: return false
         val vw = width.toFloat()
         val vh = height.toFloat()
         if (vw <= 0f || vh <= 0f) return false
@@ -196,19 +267,39 @@ class CompareImageView @JvmOverloads constructor(
         panY = panY.coerceIn(-maxY, maxY)
     }
 
+    private fun screenToNorm(x: Float, y: Float): NormPoint? {
+        if (dst.width() <= 1f || dst.height() <= 1f) return null
+        if (x < dst.left - 8f || x > dst.right + 8f || y < dst.top - 8f || y > dst.bottom + 8f) return null
+        return NormPoint(
+            ((x - dst.left) / dst.width()).coerceIn(0f, 1f),
+            ((y - dst.top) / dst.height()).coerceIn(0f, 1f),
+        )
+    }
+
+    private fun normToScreenX(p: NormPoint): Float = dst.left + p.x * dst.width()
+    private fun normToScreenY(p: NormPoint): Float = dst.top + p.y * dst.height()
+
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         if (!computeDestination()) return
         val afterBmp = after
         val beforeBmp = before
         val overlayBmp = overlayBitmap
-        val showBefore = peeking && beforeBmp != null
+
+        if (activeTool == CanvasTool.PERSPECTIVE) {
+            val bmp = displayBitmap() ?: return
+            canvas.drawBitmap(bmp, null, dst, bitmapPaint)
+            draftQuad?.let { drawQuad(canvas, it) }
+            return
+        }
+
+        val showBefore = peeking && beforeBmp != null && activeTool == CanvasTool.VIEW
         when {
             showBefore -> {
                 canvas.drawBitmap(beforeBmp!!, null, dst, bitmapPaint)
                 drawBadge(canvas, labelBefore, left = true)
             }
-            splitMode && beforeBmp != null && afterBmp != null -> {
+            splitMode && beforeBmp != null && afterBmp != null && activeTool == CanvasTool.VIEW -> {
                 canvas.drawBitmap(afterBmp, null, dst, bitmapPaint)
                 val dividerX = width * splitFraction
                 if (overlayBmp != null) {
@@ -222,7 +313,6 @@ class CompareImageView @JvmOverloads constructor(
                 canvas.drawBitmap(beforeBmp, null, dst, bitmapPaint)
                 canvas.restore()
                 canvas.drawLine(dividerX, 0f, dividerX, height.toFloat(), dividerPaint)
-                // Sleek vertical pill grip handle
                 val cy = height / 2f
                 val hw = 11f * density
                 val hh = 22f * density
@@ -238,6 +328,47 @@ class CompareImageView @JvmOverloads constructor(
                 if (overlayBmp != null) canvas.drawBitmap(overlayBmp, null, dst, bitmapPaint)
             }
             beforeBmp != null -> canvas.drawBitmap(beforeBmp, null, dst, bitmapPaint)
+        }
+
+        // Live preview of active Heal / Red-Eye stroke.
+        if (activeStroke.isNotEmpty()) {
+            val brushPx = max(6f * density, brushRadiusFraction * max(dst.width(), dst.height()) * 2f)
+            if (activeTool == CanvasTool.HEAL_REMOVE) {
+                healStrokePaint.strokeWidth = brushPx
+                if (activeStroke.size == 1) {
+                    val sx = normToScreenX(activeStroke[0])
+                    val sy = normToScreenY(activeStroke[0])
+                    canvas.drawCircle(sx, sy, brushPx * 0.5f, healStrokePaint.apply { style = Paint.Style.FILL })
+                    healStrokePaint.style = Paint.Style.STROKE
+                } else {
+                    strokePath.reset()
+                    strokePath.moveTo(normToScreenX(activeStroke[0]), normToScreenY(activeStroke[0]))
+                    for (i in 1 until activeStroke.size) {
+                        strokePath.lineTo(normToScreenX(activeStroke[i]), normToScreenY(activeStroke[i]))
+                    }
+                    canvas.drawPath(strokePath, healStrokePaint)
+                }
+            } else if (activeTool == CanvasTool.HEAL_RED_EYE) {
+                val p = activeStroke.last()
+                canvas.drawCircle(normToScreenX(p), normToScreenY(p), brushPx * 0.5f, redEyePreviewPaint)
+            }
+        }
+    }
+
+    private fun drawQuad(canvas: Canvas, q: DocQuad) {
+        val pts = q.points()
+        quadPath.reset()
+        quadPath.moveTo(normToScreenX(pts[0]), normToScreenY(pts[0]))
+        for (i in 1 until 4) quadPath.lineTo(normToScreenX(pts[i]), normToScreenY(pts[i]))
+        quadPath.close()
+        canvas.drawPath(quadPath, quadFillPaint)
+        canvas.drawPath(quadPath, quadLinePaint)
+        val r = 11f * density
+        for (p in pts) {
+            val sx = normToScreenX(p)
+            val sy = normToScreenY(p)
+            canvas.drawCircle(sx, sy, r, cornerFillPaint)
+            canvas.drawCircle(sx, sy, r, cornerStrokePaint)
         }
     }
 
@@ -275,7 +406,7 @@ class CompareImageView @JvmOverloads constructor(
         override fun onDown(e: MotionEvent): Boolean = true
 
         override fun onScroll(e1: MotionEvent?, e2: MotionEvent, distanceX: Float, distanceY: Float): Boolean {
-            if (draggingDivider || scaleDetector.isInProgress) return false
+            if (activeTool != CanvasTool.VIEW || draggingDivider || scaleDetector.isInProgress) return false
             panX -= distanceX
             panY -= distanceY
             invalidate()
@@ -283,6 +414,7 @@ class CompareImageView @JvmOverloads constructor(
         }
 
         override fun onDoubleTap(e: MotionEvent): Boolean {
+            if (activeTool != CanvasTool.VIEW) return false
             if (zoom > 1.01f) {
                 resetZoom()
             } else {
@@ -298,7 +430,7 @@ class CompareImageView @JvmOverloads constructor(
         }
 
         override fun onLongPress(e: MotionEvent) {
-            if (!splitMode && before != null) setPeeking(true)
+            if (activeTool == CanvasTool.VIEW && !splitMode && before != null) setPeeking(true)
         }
     })
 
@@ -311,7 +443,90 @@ class CompareImageView @JvmOverloads constructor(
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (after == null && before == null) return false
+        if (displayBitmap() == null) return false
+
+        when (activeTool) {
+            CanvasTool.HEAL_REMOVE, CanvasTool.HEAL_RED_EYE -> {
+                if (event.pointerCount > 1) {
+                    activeStroke.clear()
+                    scaleDetector.onTouchEvent(event)
+                    invalidate()
+                    return true
+                }
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        parent?.requestDisallowInterceptTouchEvent(true)
+                        activeStroke.clear()
+                        screenToNorm(event.x, event.y)?.let { activeStroke += it }
+                        invalidate()
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        screenToNorm(event.x, event.y)?.let { p ->
+                            if (activeTool == CanvasTool.HEAL_RED_EYE) {
+                                activeStroke.clear()
+                                activeStroke += p
+                            } else {
+                                val last = activeStroke.lastOrNull()
+                                if (last == null || hypot(p.x - last.x, p.y - last.y) > 0.006f) {
+                                    activeStroke += p
+                                }
+                            }
+                            invalidate()
+                        }
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        if (activeStroke.isNotEmpty()) {
+                            val mode = if (activeTool == CanvasTool.HEAL_RED_EYE) HealMode.RED_EYE else HealMode.REMOVE
+                            onHealStroke?.invoke(mode, brushRadiusFraction, activeStroke.toList())
+                            activeStroke.clear()
+                            invalidate()
+                        }
+                    }
+                    MotionEvent.ACTION_CANCEL -> {
+                        activeStroke.clear()
+                        invalidate()
+                    }
+                }
+                return true
+            }
+            CanvasTool.WB_PICK -> {
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> parent?.requestDisallowInterceptTouchEvent(true)
+                    MotionEvent.ACTION_UP -> {
+                        screenToNorm(event.x, event.y)?.let { onPickWhiteBalance?.invoke(it) }
+                    }
+                }
+                return true
+            }
+            CanvasTool.PERSPECTIVE -> {
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        parent?.requestDisallowInterceptTouchEvent(true)
+                        activeCorner = -1
+                        val q = draftQuad ?: return true
+                        val pts = q.points()
+                        var best = 36f * density
+                        for (i in 0 until 4) {
+                            val d = hypot(event.x - normToScreenX(pts[i]), event.y - normToScreenY(pts[i]))
+                            if (d < best) { best = d; activeCorner = i }
+                        }
+                    }
+                    MotionEvent.ACTION_MOVE -> if (activeCorner in 0..3) {
+                        val q = draftQuad ?: return true
+                        val p = screenToNorm(event.x, event.y) ?: return true
+                        val next = q.withCorner(activeCorner, p)
+                        if (next.isValid()) {
+                            draftQuad = next
+                            onQuadChanged?.invoke(next)
+                        }
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> activeCorner = -1
+                }
+                return true
+            }
+            CanvasTool.VIEW -> Unit
+        }
+
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 parent?.requestDisallowInterceptTouchEvent(true)
