@@ -1,35 +1,65 @@
 # Clearit
 
-**Clearit is a zero-AI, optical-physics photo enhancer & restoration suite for Android — zero cloud, zero subscriptions, zero watermarks, zero hallucinations.** Open a photo, run **Smart Auto** (or one of 8 physical restoration profiles), fine-tune 25 transparent sliders in **32-bit float linear light**, retouch spots/red-eye/WB/perspective deterministically, inspect with **Clipping Zebras** and **Focus Peaking**, and save a full-resolution result (or a measured **Before / After Proof Card**).
+**Zero-AI, offline Android photo enhancer & restoration suite — zero cloud, zero subscriptions, zero watermarks, zero hallucinations.**
 
-Current version: **v3.0.0** · Android 8.0+ (API 26) · [Changelog](CHANGELOG.md)
+[![Latest Release](https://img.shields.io/github/v/release/alakmar344/Clearit?label=latest%20release&color=00c88c)](https://github.com/alakmar344/Clearit/releases/latest)
+[![Build Android APK](https://github.com/alakmar344/Clearit/actions/workflows/build-apk.yml/badge.svg)](https://github.com/alakmar344/Clearit/actions/workflows/build-apk.yml)
+![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B%20(API%2026)-3ddc84)
+![Zero AI · Offline](https://img.shields.io/badge/AI-Zero%20%C2%B7%20100%25%20Offline-1e293b)
 
-## Why Clearit v3.0.0 replaces cloud AI editors
+### **[Download the latest APK → GitHub Releases (Latest)](https://github.com/alakmar344/Clearit/releases/latest)**
 
-- **Cloud AI enhancers** upload your photos, add watermarks or paywalls, smear micro-texture into plastic wax, and **hallucinate fake faces, limbs, and garbled text**.
-- **Classic 8-bit editors** band smooth skies, twist hues under highlights, and leave **glowing halos** around edges.
-- **Clearit TrueLight v3** runs fast, verifiable, 100% deterministic math on-device — keeping every real pixel authentic:
+Open a photo, pick **Smart Auto** (or one of **8 physical restoration profiles**), fine-tune **25 transparent sliders** in **32-bit float linear light**, retouch blemishes/red-eye/white-balance/perspective deterministically, inspect with **Clipping Zebras** and **Focus Peaking**, and export a full-resolution result — or a measured **Before / After Proof Card**.
 
-| Capability | What Clearit v3.0.0 delivers |
+---
+
+## Why Clearit beats cloud AI & classic 8-bit editors
+
+- **Cloud AI enhancers** upload your photos, lock features behind subscriptions or watermarks, smear micro-texture into plastic wax, and **hallucinate fake faces, teeth, limbs, and garbled text**.
+- **Classic 8-bit editors** band smooth skies, twist hues under bright highlights, and leave **glowing halos** around mountains, rooflines, and silhouettes.
+- **Clearit TrueLight™ v3** runs fast, verifiable, **100% deterministic optical physics & classical computer vision** right on your phone — every output pixel is grounded in your real photo.
+
+| What people usually ask AI to do | How Clearit does it deterministically (Zero AI) |
 |---|---|
-| **Smart Heal / Erase (Zero AI)** | Local bounding-box harmonic diffusion + exemplar high-frequency texture transfer removes blemishes, dust, wires & small text using real surrounding pixels. |
-| **Red-Eye Flash Fix** | Chromaticity-ratio neutralization restores natural pupils while keeping specular white catchlights intact. |
-| **JPEG Deblock & Artifact Rescue** | Adaptive 8×8 macroblock loop filter + 4:2:0 Oklab chroma deblocking restores heavily compressed WhatsApp/web/screenshot JPEGs without blurring real edges. |
-| **Focus & Motion Shake Rescue** | Both isotropic PSF **Focus Rescue** and structure-tensor **Directional Motion Deblur** run damped, noise-gated Richardson-Lucy deconvolution at native resolution. |
-| **Pore-Preserving Skin Smooth** | Oklab dual-band frequency separation smooths uneven mid-frequency blotches while preserving ~88% of authentic micro-pore texture and sharp eyes/brows/lips. |
-| **Optical Defringe (Lateral CA)** | Suppresses purple/magenta and green/cyan lens fringes along high-contrast backlit edges without desaturating real colored interiors. |
-| **Perspective & Horizon Level** | Exact 8-DOF projective homography + classical auto doc-quad detection flattens skewed receipts/boards; Sobel edge-angle auto-level straightens tilted horizons with inscribed crop. |
-| **Exact White-Balance Picker** | Tap any grey/white area for the exact analytic von Kries inverse `Temperature` & `Tint`. |
-| **32-bit Linear Light & Oklab** | Zero-halo Fast Guided Filters, Smart HDR, highlight reconstruction, soft gamut compression, Lanczos-3 IBP super-res (2×–4×), and TPDF anti-banding dithering. |
-| **Local Recipes & Proof Cards** | Save custom on-device recipes, Copy/Paste edits via clipboard, inspect live Optical Proof Reports, and export side-by-side **Zero-AI Proof Cards**. |
+| **Magic Eraser / Blemish & Wire Heal** | Local bounding-box **harmonic boundary diffusion** + best-match **exemplar high-frequency texture transfer** copied from real surrounding pixels. |
+| **Red-Eye Flash Fix** | Chromaticity-ratio neutralization restores natural pupils while keeping bright white specular catchlights untouched. |
+| **Restore Compressed WhatsApp / Web JPEGs** | 6-tap H.264/HEVC-style **8×8 macroblock loop filter** + **4:2:0 Oklab chroma deblocking** + flat-zone ringing cleanup (no blurry wax). |
+| **Motion Unblur & Soft-Focus Rescue** | **Isotropic PSF** Focus Rescue + 2×2 structure-tensor **directional line-PSF** Motion Deblur via damped, noise-gated Richardson-Lucy deconvolution. |
+| **Skin Retouch (without plastic wax)** | Oklab **dual-band frequency separation** evens mid-frequency blotches inside a feathered skin mask while keeping ~88% of authentic micro-pore texture and crisp eyes/brows/lips. |
+| **Fix Purple/Green Backlit Lens Fringes** | Edge-localized **Oklab lateral chromatic aberration defringe** leaves flat flowers, foliage, and clothing vivid. |
+| **Document Scanner & Horizon Fix** | Exact **8-DOF projective homography** + classical connected-component quad detector + Sobel edge-angle **auto-level horizon** with inscribed crop. |
+| **Auto White Balance** | Analytic **von Kries inverse** neutral picker (`Pick WB`) + grey-world/white-patch estimator over low-chroma candidates. |
+| **Backlit HDR & Haze Removal** | Halo-free **Fast Guided Filter** multi-scale log-luminance Smart HDR + per-channel dark-channel dehaze + chromatic highlight reconstruction. |
+| **Upscaling (2×–4×)** | Gamma-correct linear-light **Lanczos-3** + **Irani–Peleg Iterative Back-Projection (IBP)** for provable pixel faithfulness. |
 
-## Install & seamless updates
+---
 
-Download `clearit-v3.0.0.apk` from the
-[GitHub Releases page](https://github.com/alakmar344/Clearit/releases) and open it on your
-phone (Android 8.0+). Verify with `clearit-v3.0.0.apk.sha256`.
+## Key Features at a Glance
 
-> **One-time migration from v2.0.0:** Earlier releases were signed with an ephemeral runner debug key. Starting with **v3.0.0**, releases are signed with Clearit's permanent 4096-bit RSA key (SHA-256 `18:64:24:EF:5A:CA:83:CD:0D:E2:65:13:90:F0:29:62:8D:FA:E9:18:EF:EB:9B:A4:A3:3A:DF:FA:D0:07:B2:6D`), so uninstall v2 once and every update from v3 onward installs cleanly in place.
+- **8 Restoration Profiles (`Auto`):** *Smart Auto*, *Backlit HDR*, *Night Clean*, *Haze Cut*, *Focus Rescue*, *Doc & Board*, *Portrait*, and *Clean JPEG* — with adjustable strength (0–150%), Light/Color/Detail scope, and live **Optical Proof Report**.
+- **17 Built-in Presets + Local Recipes:** Including *TrueLight HDR*, *Focus Rescue*, *Doc & Text*, *Clean JPEG*, *Smooth Portrait*, and *De-Shake*, plus **Your saved recipes** (stored on-device) and **Copy / Paste edit recipe** via clipboard.
+- **25 Transparent Sliders:**
+  - *Light (7):* Smart HDR, Exposure (±3 EV), Contrast, Highlights, Shadows, Whites, Blacks.
+  - *Color (4):* Temperature, Tint, Vibrance (skin-tone protected), Saturation.
+  - *Detail (13):* Focus rescue, Motion deblur, Shake angle, Doc & board, JPEG deblock, Defringe (CA), Skin smooth, Clarity, Texture, Dehaze, Sharpening, Noise reduction, Color noise reduction.
+  - *Effects (1):* Linear-light radial Vignette.
+- **Interactive Retouch Tab (Zero AI):** **Heal**, **Red-eye**, **Pick WB**, and **Perspective** (4 draggable corner pins + classical Auto-Detect).
+- **Size & Rotate:** Lossless 90°/flip, **Straighten** (−15°…+15° with inscribed crop), **Auto-level horizon**, and 1×/2×/3×/4× optical super-resolution.
+- **Compare & Inspect:** Draggable split view, press-and-hold peek, 8× pinch zoom, live **Histogram**, **Clipping Zebras**, and **Focus Peaking**.
+- **Export & Privacy:** Full-resolution **JPEG / PNG / WebP** to `Pictures/Clearit` (camera EXIF preserved, GPS stripped), optional **Before / After Zero-AI Proof Card**, direct Share, and **zero `INTERNET` permission**.
+
+---
+
+## Install & Updates
+
+1. Always grab the newest APK from **[Releases → Latest](https://github.com/alakmar344/Clearit/releases/latest)**.
+2. Open the downloaded `clearit-v*.apk` on Android 8.0+ (allow “install unknown apps” if prompted).
+3. Optional: verify the file checksum against the attached `.sha256` file and confirm the permanent signing certificate SHA-256:
+   `18:64:24:EF:5A:CA:83:CD:0D:E2:65:13:90:F0:29:62:8D:FA:E9:18:EF:EB:9B:A4:A3:3A:DF:FA:D0:07:B2:6D`
+
+> **One-time migration notice:** Releases before `v3.0.0` used ephemeral debug keys on CI. Uninstall any `v1`/`v2` build **once** when moving to `v3.0.0+`; from `v3.0.0` onward every future update installs cleanly in place with your saved recipes intact.
+
+---
 
 ## Build & Verify
 
@@ -37,39 +67,43 @@ phone (Android 8.0+). Verify with `clearit-v3.0.0.apk.sha256`.
 ./gradlew testDebugUnitTest   # Pure-Kotlin engine + Robolectric UI tests
 ./gradlew assembleDebug       # app/build/outputs/apk/debug/app-debug.apk
 ./gradlew assembleRelease     # R8-minified, resource-shrunk release APK
+./gradlew lintDebug           # Android lint
 ```
 
-Requires JDK 17+ and Android SDK (platform 34). The **Release** workflow builds and publishes
-GitHub Release **v3.0.0** automatically whenever `main` is updated.
+Requires **JDK 17+** and **Android SDK platform 34** (`build-tools;34.0.0`). See [docs/BUILDING.md](docs/BUILDING.md) for signing and automated release publishing details.
 
-## Project layout
+---
 
+## Project Layout
+
+```text
+├── AGENTS.md                  Complete rules, invariants, playbooks & roadmap for AI agents
+├── version.properties         Single source of truth for versionName & versionCode
+├── .github/workflows/         CI build (build-apk.yml) & signed release (Release.yml)
+├── docs/
+│   ├── USER_GUIDE.md          End-user manual (all 8 tabs, Retouch, recipes & export)
+│   ├── ARCHITECTURE.md        Layers, 14-stage pipeline, analyzer & UI architecture
+│   ├── ALGORITHMS.md          Mathematical reference for every non-AI optical filter
+│   ├── BUILDING.md            Local builds, permanent RSA signing & release workflow
+│   ├── CONTRIBUTING.md        Branch/PR guidelines, coding rules & verification steps
+│   └── releases/              Per-version release notes
+└── app/src/main/java/com/clearit/
+    ├── MainActivity.kt        8-tab Material 3 editor, Retouch controls, recipes & dialogs
+    ├── EditorViewModel.kt     State, draft/preview rendering, heal/WB/quad actions & export
+    ├── engine/                Pure-Kotlin TrueLight v3 engine (zero Android imports)
+    ├── io/BitmapIO.kt         Decode, encode, MediaStore, GPS-free EXIF & Proof Card
+    └── ui/                    CompareImageView (overlays & retouch tools), HistogramView
 ```
-app/src/main/java/com/clearit/
-├── MainActivity.kt          UI: 8 tabs incl. Retouch, Auto profiles, proof report, local recipes, export
-├── EditorViewModel.kt       State, preview/draft rendering, heal/WB/perspective actions, Proof Card export
-├── engine/                  Pure-Kotlin TrueLight v3 engine (zero Android dependencies)
-│   ├── OpticalRestore.kt    JPEG deblock, CA defringe, frequency-sep skin smooth, motion deblur, WB picker
-│   ├── Inpainter.kt         Harmonic + exemplar Smart Heal / Erase & Red-Eye fixer
-│   ├── Perspective.kt       Straighten, horizon auto-level, 8-DOF homography & doc-quad detector
-│   ├── LinearImage.kt       32-bit float planar linear-light buffer + TPDF IGN dithering
-│   ├── ColorSpace.kt        Oklab/OkLCh, soft gamut compression, skin mask, highlight reconstruction
-│   ├── GuidedFilter.kt      Fast edge-aware Guided Image Filter (He, Sun & Tang)
-│   ├── OpticalFilters.kt    Guided denoise, dehaze, Smart HDR, doc flatten, isotropic RL deconvolution, vignette
-│   ├── ToneMapping.kt       sRGB transfer + fast 4096-entry LUT, monotone Fritsch–Carlson curve
-│   ├── Filters.kt           O(1) separable box blur primitives
-│   ├── Geometry.kt          Rotate/flip + Lanczos-3 linear-light IBP super-resolution
-│   ├── ImageAnalyzer.kt     Blockiness, CA fringe, motion tensor, blur σ, DR EV, SceneProfile, metrics
-│   ├── AutoEnhancer.kt      8 transparent physical restoration profiles
-│   ├── Adjustments.kt       Immutable edit model (25 sliders + geometry + quad + heal strokes + recipe encode)
-│   ├── Presets.kt           17 built-in editable looks
-│   └── ImageProcessor.kt    14-stage TrueLight v3 pipeline
-├── io/BitmapIO.kt           Decode, encode, MediaStore, GPS-free EXIF copy, Proof Card composer
-└── ui/                      CompareImageView (split, zebras, peaking, heal/WB/perspective tools), HistogramView
-```
+
+---
 
 ## Documentation
-- [docs/USER_GUIDE.md](docs/USER_GUIDE.md)
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
-- [docs/BUILDING.md](docs/BUILDING.md)
-- [CHANGELOG.md](CHANGELOG.md)
+
+- **[Latest Release Download](https://github.com/alakmar344/Clearit/releases/latest)** — always links to the newest signed APK
+- **[User Guide](docs/USER_GUIDE.md)** — step-by-step walkthrough of every feature, tool, preset & tip
+- **[Architecture](docs/ARCHITECTURE.md)** — layers, 14-stage pipeline, analyzer & memory model
+- **[Algorithms Reference](docs/ALGORITHMS.md)** — formulas & computational-photography details
+- **[Building & Releasing](docs/BUILDING.md)** — SDK setup, permanent release signing & CI workflows
+- **[Contributing](docs/CONTRIBUTING.md)** — workflow, conventions & test expectations
+- **[Agent Guide (`AGENTS.md`)](AGENTS.md)** — full rules, repo map, playbooks & invariants for coding agents
+- **[Changelog](CHANGELOG.md)** — version-by-version history
